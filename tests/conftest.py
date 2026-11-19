@@ -2,10 +2,14 @@
 
 import contextlib
 import functools
+import gc
 import inspect
 import json
+import re
 import shutil
+import time
 from collections.abc import Generator, Sequence
+from copy import deepcopy
 from multiprocessing import active_children, set_start_method
 from pathlib import Path
 from typing import Callable
@@ -20,6 +24,7 @@ from logprep.registry import Registry
 from logprep.util.defaults import ENV_NAME_LOGPREP_GETTER_CONFIG
 from logprep.util.environ import _ENV_SNAPSHOT
 from logprep.util.getter import RefreshableGetter
+from tests.unit.processor.base import BaseProcessorTestCase
 
 
 @pytest.fixture(autouse=True)
@@ -240,3 +245,58 @@ FIELD_VALUE_TEST_CASES = [
     ),
     pytest.param(None, id="None"),
 ]
+
+
+def get_benchmark_key(item) -> tuple[str, str] | None:
+    parent_class = item.parent.cls
+    match = re.match(r".*test_testcases\[(.*)\]$", item.name)
+    if not match or not parent_class or not issubclass(parent_class, BaseProcessorTestCase):
+        return None
+    return parent_class.CONFIG.get("type", "???"), match[1]
+
+
+@pytest.hookimpl()
+def pytest_collection_modifyitems(session, config, items):
+    for item in items:
+        if get_benchmark_key(item) is None:
+            item.add_marker(pytest.mark.skip)
+            continue
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_pyfunc_call(pyfuncitem):
+
+    processor, test_id = get_benchmark_key(pyfuncitem)
+    with open("benchmarks", "a") as fp:
+        print("HELLO", processor, test_id, file=fp)
+    test_self = pyfuncitem.obj.__self__
+    assert isinstance(test_self, BaseProcessorTestCase)
+    original_apply_rules = test_self.object._apply_rules
+
+    def _apply_rules_wrapper(event, rule):
+        event_copies = [deepcopy(event) for _ in range(1000)]
+        meassures_ns = []
+        gc.disable()
+        try:
+            for event_copy in event_copies:
+                start = time.monotonic_ns()
+                original_apply_rules(event_copy, rule)
+                meassures_ns.append(time.monotonic_ns() - start)
+        finally:
+            with open("benchmarks", "a") as fp:
+                print(processor, test_id, "fail", file=fp)
+            gc.enable()
+        min_value = min(meassures_ns)
+        max_value = max(meassures_ns)
+        avg_value = sum(meassures_ns) / len(meassures_ns)
+        with open("benchmarks", "a") as fp:
+            print(processor, test_id, min_value, max_value, avg_value, file=fp)
+
+        # original rule needs to be modified in place
+        original_apply_rules(event, rule)
+
+    with mock.patch.object(test_self.object, "_apply_rules", _apply_rules_wrapper):
+        res = yield
+    with open("benchmarks", "a") as fp:
+        print("DONE", processor, test_id, file=fp)
+    return res
