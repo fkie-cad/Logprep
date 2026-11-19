@@ -1,6 +1,13 @@
+# pylint: disable=protected-access
+# pylint: disable=broad-exception-caught
+# pylint: disable=missing-function-docstring
+# pylint: disable=protected-access
+# pylint: disable=missing-class-docstring
+
 """Global configuration and fixtures for all pytest-based tests"""
 
 import contextlib
+import csv
 import functools
 import gc
 import inspect
@@ -24,6 +31,9 @@ from logprep.registry import Registry
 from logprep.util.defaults import ENV_NAME_LOGPREP_GETTER_CONFIG
 from logprep.util.environ import _ENV_SNAPSHOT
 from logprep.util.getter import RefreshableGetter
+from tests.unit.ng.processor.base import (
+    BaseProcessorTestCase as NgBaseProcessorTestCase,
+)
 from tests.unit.processor.base import BaseProcessorTestCase
 
 
@@ -250,7 +260,14 @@ FIELD_VALUE_TEST_CASES = [
 def get_benchmark_key(item) -> tuple[str, str] | None:
     parent_class = item.parent.cls
     match = re.match(r".*test_testcases\[(.*)\]$", item.name)
-    if not match or not parent_class or not issubclass(parent_class, BaseProcessorTestCase):
+    if (
+        not match
+        or not parent_class
+        or not (
+            issubclass(parent_class, BaseProcessorTestCase)
+            or issubclass(parent_class, NgBaseProcessorTestCase)
+        )
+    ):
         return None
     return parent_class.CONFIG.get("type", "???"), match[1]
 
@@ -273,13 +290,50 @@ def pytest_collection_modifyitems(session, config, items):
             continue
 
 
+class Benchmark:
+    CSV_HEADER = (
+        "Processor",
+        "Test Case",
+        "NG",
+        "Min Duration (ns)",
+        "Max Duration (ns)",
+        "Median Duration (ns)",
+        "Mean Duration (ns)",
+    )
+
+    def __init__(self, processor: str, name: str, ng: bool, meassures_ns: list[int]):
+        self.processor = processor
+        self.name = name
+        self.ng = ng
+        meassures_ns.sort()
+        self.min_value = meassures_ns[0]
+        self.max_value = meassures_ns[-1]
+        self.median_value = meassures_ns[len(meassures_ns) // 2]
+        self.mean_value = sum(meassures_ns) // len(meassures_ns)
+
+    def get_csv_line(self):
+        return (
+            self.processor,
+            self.name,
+            self.ng,
+            self.min_value,
+            self.max_value,
+            self.median_value,
+            self.mean_value,
+        )
+
+
+benchmark_results: list[Benchmark] = []
+
+
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_call(item):
     if not item.session.config.getoption("--processor-benchmark"):
         return (yield)
     processor, test_id = get_benchmark_key(item)
     test_self = item.obj.__self__
-    assert isinstance(test_self, BaseProcessorTestCase)
+    assert isinstance(test_self, (BaseProcessorTestCase, NgBaseProcessorTestCase))
+    if_async = isinstance(test_self, NgBaseProcessorTestCase)
     original_apply_rules = test_self.object._apply_rules
 
     def _apply_rules_wrapper(event, rule):
@@ -293,16 +347,45 @@ def pytest_runtest_call(item):
                 meassures_ns.append(time.monotonic_ns() - start)
         finally:
             gc.enable()
-        min_value = min(meassures_ns)
-        max_value = max(meassures_ns)
-        avg_value = sum(meassures_ns) / len(meassures_ns)
-        with open("benchmarks", "a") as fp:
-            print(processor, test_id, min_value, max_value, avg_value, file=fp)
+
+        benchmark_results.append(Benchmark(processor, test_id, False, meassures_ns))
 
         # original rule needs to be modified in place
         original_apply_rules(event, rule)
 
-    with mock.patch.object(test_self.object, "_apply_rules", _apply_rules_wrapper):
+    async def _apply_rules_wrapper_async(event, rule):
+        event_copies = [deepcopy(event) for _ in range(1000)]
+        meassures_ns = []
+        gc.disable()
+        try:
+            for event_copy in event_copies:
+                start = time.monotonic_ns()
+                await original_apply_rules(event_copy, rule)
+                meassures_ns.append(time.monotonic_ns() - start)
+        finally:
+            gc.enable()
+
+        benchmark_results.append(Benchmark(processor, test_id, True, meassures_ns))
+
+        # original rule needs to be modified in place
+        await original_apply_rules(event, rule)
+
+    with mock.patch.object(
+        test_self.object,
+        "_apply_rules",
+        _apply_rules_wrapper_async if if_async else _apply_rules_wrapper,
+    ):
         res = yield
 
     return res
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_sessionfinish(session, exitstatus):
+    if not session.config.getoption("--processor-benchmark"):
+        return
+    with open("benchmarks.csv", "w") as csvfile:
+        writer = csv.writer(csvfile)
+        writer.writerow(Benchmark.CSV_HEADER)
+        for benchmark in benchmark_results:
+            writer.writerow(benchmark.get_csv_line())
