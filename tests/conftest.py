@@ -255,8 +255,18 @@ def get_benchmark_key(item) -> tuple[str, str] | None:
     return parent_class.CONFIG.get("type", "???"), match[1]
 
 
+def pytest_addoption(parser):
+    parser.addoption(
+        "--processor-benchmark",
+        action="store_true",
+        help="perform processor benchmark tests",
+    )
+
+
 @pytest.hookimpl()
 def pytest_collection_modifyitems(session, config, items):
+    if not config.getoption("--processor-benchmark"):
+        return
     for item in items:
         if get_benchmark_key(item) is None:
             item.add_marker(pytest.mark.skip)
@@ -264,12 +274,11 @@ def pytest_collection_modifyitems(session, config, items):
 
 
 @pytest.hookimpl(wrapper=True)
-def pytest_pyfunc_call(pyfuncitem):
-
-    processor, test_id = get_benchmark_key(pyfuncitem)
-    with open("benchmarks", "a") as fp:
-        print("HELLO", processor, test_id, file=fp)
-    test_self = pyfuncitem.obj.__self__
+def pytest_runtest_call(item):
+    if not item.session.config.getoption("--processor-benchmark"):
+        return (yield)
+    processor, test_id = get_benchmark_key(item)
+    test_self = item.obj.__self__
     assert isinstance(test_self, BaseProcessorTestCase)
     original_apply_rules = test_self.object._apply_rules
 
@@ -283,8 +292,6 @@ def pytest_pyfunc_call(pyfuncitem):
                 original_apply_rules(event_copy, rule)
                 meassures_ns.append(time.monotonic_ns() - start)
         finally:
-            with open("benchmarks", "a") as fp:
-                print(processor, test_id, "fail", file=fp)
             gc.enable()
         min_value = min(meassures_ns)
         max_value = max(meassures_ns)
@@ -297,6 +304,5 @@ def pytest_pyfunc_call(pyfuncitem):
 
     with mock.patch.object(test_self.object, "_apply_rules", _apply_rules_wrapper):
         res = yield
-    with open("benchmarks", "a") as fp:
-        print("DONE", processor, test_id, file=fp)
+
     return res
