@@ -45,11 +45,12 @@ from attrs import define, field, validators
 from logprep.abc.processor import Processor
 from logprep.factory_error import InvalidConfigurationError
 from logprep.metrics.metrics import CounterMetric, GaugeMetric
+from logprep.processor.base.rule import Rule
 from logprep.processor.field_manager.processor import FieldManager
 from logprep.processor.pseudonymizer.rule import PseudonymizerRule
 from logprep.util.getter import GetterFactory
 from logprep.util.hasher import SHA256Hasher
-from logprep.util.helper import add_fields_to, get_dotted_field_values
+from logprep.util.helper import FieldValue, add_fields_to, get_dotted_field_values
 from logprep.util.pseudo.encrypter import (
     DualPKCS1HybridCTREncrypter,
     DualPKCS1HybridGCMEncrypter,
@@ -270,10 +271,12 @@ class Pseudonymizer(FieldManager):
                         f"Regex keyword '{regex_keyword}' not found in regex_mapping '{self.config.regex_mapping}'"
                     )
 
-    def _apply_rules(self, event: dict, rule: PseudonymizerRule):
+    def _apply_rules(self, event: dict, rule: Rule):
         rule = typing.cast(PseudonymizerRule, rule)
-        source_dict = get_dotted_field_values(event, rule.pseudonyms)
-        self._handle_missing_fields(event, rule, source_dict.keys(), source_dict.values())
+        source_dict: dict[str, FieldValue] = get_dotted_field_values(event, rule.pseudonyms)
+        self._handle_missing_fields(
+            event, rule, list(source_dict.keys()), list(source_dict.values())
+        )
 
         for dotted_field, field_value in source_dict.items():
             regex = rule.pseudonyms[dotted_field]
@@ -309,8 +312,9 @@ class Pseudonymizer(FieldManager):
                 if url_string in plaintext_values:
                     plaintext_values.remove(url_string)
         if plaintext_values:
-            pseudonymized_values = [self._pseudonymize_string(value) for value in plaintext_values]
-            pseudonymize = zip(plaintext_values, pseudonymized_values)
+            clear_values = sorted(plaintext_values)
+            pseudonymized_values = [self._pseudonymize_string(value) for value in clear_values]
+            pseudonymize = zip(clear_values, pseudonymized_values)
             for clear_value, pseudonymized_value in pseudonymize:
                 if clear_value:
                     field_value = re.sub(re.escape(clear_value), pseudonymized_value, field_value)
@@ -320,9 +324,11 @@ class Pseudonymizer(FieldManager):
         if self.pseudonymized_pattern.match(value):
             return value
         pseudonym_dict = self._get_pseudonym_dict_cached(value)
-        extra = (pseudonym_dict, self.config.outputs)
-        if extra not in self.result.data:
-            self.result.data.append(extra)
+        if not any(
+            document["pseudonym"] == pseudonym_dict["pseudonym"] for document, _ in self.result.data
+        ):
+            # copy, as the cached dict is shared between events
+            self.result.data.append((dict(pseudonym_dict), self.config.outputs))
         return self._wrap_hash(pseudonym_dict["pseudonym"])
 
     def _pseudonymize(self, value):

@@ -95,6 +95,8 @@ class ExtraDataEvent(_BaseFailableEvent, OutputEvent):
 
     data: dict[str, FieldValue] = field()
 
+    event_id: str | None = field(kw_only=True, default=None, eq=False)
+
     output_name: str | None = field(kw_only=True)
     output_target: str | None = field(kw_only=True)
 

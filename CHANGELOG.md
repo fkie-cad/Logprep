@@ -60,6 +60,7 @@
 * ci: make push-mirror warn (not fail) and push affected branch only
 * test: improve `string_splitter` test cases
 * docs: adapt `testcase-renderer` to support both legacy and new test case structures
+* util: `extra_events` from any processor now get a deterministic ID if event_id is enabled
 
 ### Bugfix
 * ng: prevent refresh callback failures from interrupting subsequent callbacks

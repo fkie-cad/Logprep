@@ -95,7 +95,7 @@ from opensearchpy.serializer import JSONSerializer
 
 from logprep.abc.exceptions import LogprepException
 from logprep.metrics.metrics import CounterMetric, HistogramMetric, Metric
-from logprep.ng.abc.event import LogEvent, OutputEvent
+from logprep.ng.abc.event import ExtraDataEvent, LogEvent, OutputEvent
 from logprep.ng.abc.output import CriticalOutputError, Output
 from logprep.ng.util.retry import Backoff, BlockingCircuitBreaker, RetriesExhaustedError
 
@@ -508,7 +508,7 @@ class OpensearchOutput(Output):
         }
         if (
             self.config.use_event_id_as_doc_id
-            and isinstance(event, LogEvent)
+            and isinstance(event, (LogEvent, ExtraDataEvent))
             and event.event_id is not None
         ):
             raw_action["_id"] = event.event_id

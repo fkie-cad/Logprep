@@ -335,8 +335,19 @@ class Pipeline:
     def _store_extra_data(self, result_data: List | itertools.chain) -> None:
         self.logger.debug("Storing extra data")
         for document, outputs in result_data:
+            event_id: str | None = document.pop(LOGPREP_ID_FIELD, None)
             for output in outputs:
                 for output_name, target in output.items():
+                    if event_id is not None:
+                        add_fields_to(
+                            document,
+                            {
+                                typing.cast(
+                                    Output.Config, self._output[output_name]._config
+                                ).target_id_field: event_id
+                            },
+                            overwrite_target=True,
+                        )
                     self._output[output_name].store_custom(document, target)
 
     def _shut_down(self) -> None:
