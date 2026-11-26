@@ -10,7 +10,7 @@ from attrs import define, field, validators
 
 from logprep.abc.exceptions import LogprepException
 from logprep.ng.abc.connector import Connector
-from logprep.ng.abc.event import LogEvent, OutputEvent
+from logprep.ng.abc.event import ExtraDataEvent, LogEvent, OutputEvent
 from logprep.util.helper import add_fields_to
 
 
@@ -104,7 +104,7 @@ class Output(Connector):
         try:
             # TODO ensure to retry forever for retryable errors
             for event in events:
-                if isinstance(event, LogEvent) and event.event_id is not None:
+                if isinstance(event, (LogEvent, ExtraDataEvent)) and event.event_id is not None:
                     # If multiple outputs are served, this wouldnt work correctly if multiple target_id_field are set,
                     # as stale data would be retained
                     add_fields_to(

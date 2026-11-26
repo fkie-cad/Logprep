@@ -2,6 +2,7 @@
 # pylint: disable=protected-access
 import json
 from copy import deepcopy
+from unittest import mock
 from uuid import UUID
 
 import pytest
@@ -14,6 +15,9 @@ from logprep.util.helper import FieldValue
 from tests.conftest import normalize_test_cases
 
 GENERATED_ID = "<generated UUID>"
+EXTRACTED_ID = "8714a3dc52d457dab581051d36caaebd"
+PSEUDONYM_1 = "c293a7d15377738f5966d78da53f3ba500f3d287a1fdea98bdb225da6212ff68"
+PSEUDONYM_2 = "2c868c09bcc9ee59486e915ad2865d33f22b045ea0050215d7f99fd55b12a5d3"
 
 
 def config(source_id=None, *, preprocessing=None, target_field=None):
@@ -27,6 +31,49 @@ def config(source_id=None, *, preprocessing=None, target_field=None):
         "input": {"type": "dummy_input", "preprocessing": input_preprocessing},
         "output": output,
     }
+
+
+def with_processor(configuration, processor):
+    return {
+        **configuration,
+        "pipeline": [processor],
+        "additional_outputs": {"extras": {"type": "dummy_output", "default": False}},
+    }
+
+
+SELECTIVE_EXTRACTOR = {
+    "extractor": {
+        "type": "selective_extractor",
+        "rules": [
+            {
+                "filter": "message",
+                "selective_extractor": {
+                    "id": "extractor-rule",
+                    "source_fields": ["message"],
+                    "outputs": [{"extras": "first"}, {"extras": "second"}],
+                },
+            }
+        ],
+    }
+}
+
+PSEUDONYMIZER = {
+    "pseudonymizer": {
+        "type": "pseudonymizer",
+        "outputs": [{"extras": "pseudonyms"}],
+        "pubkey_analyst": "tests/testdata/unit/pseudonymizer/example_analyst_pub.pem",
+        "pubkey_depseudo": "tests/testdata/unit/pseudonymizer/example_depseudo_pub.pem",
+        "hash_salt": "a_secret_tasty_ingredient",
+        "regex_mapping": "tests/testdata/unit/pseudonymizer/pseudonymizer_regex_mapping.yml",
+        "max_cached_pseudonyms": 1000,
+        "rules": [
+            {
+                "filter": "user",
+                "pseudonymizer": {"id": "pseudonymizer-rule", "mapping": {"user": "RE_TWO_CAPS"}},
+            }
+        ],
+    }
+}
 
 
 example_test_cases = [
@@ -255,6 +302,62 @@ shared_test_cases = normalize_test_cases(
         },
         id="keeps HMACs stable for identical raw-less events with different generated IDs",
     ),
+    pytest.param(
+        with_processor(config({"source_field": "id"}), SELECTIVE_EXTRACTOR),
+        {"id": "upstream-id", "message": "hello"},
+        {
+            "event_id": "upstream-id",
+            "data": {
+                "id": "upstream-id",
+                "message": "hello",
+                "@metadata": {"event": {"id": "upstream-id"}},
+            },
+            "additional_data": {
+                "extras": [
+                    {"message": "hello", "@metadata": {"event": {"id": EXTRACTED_ID}}},
+                    {"message": "hello", "@metadata": {"event": {"id": EXTRACTED_ID}}},
+                ]
+            },
+        },
+        id="derives one deterministic ID for an extra event sent to multiple outputs",
+    ),
+    pytest.param(
+        with_processor(config(), SELECTIVE_EXTRACTOR),
+        {"message": "hello"},
+        {
+            "event_id": None,
+            "data": {"message": "hello"},
+            "additional_data": {"extras": [{"message": "hello"}, {"message": "hello"}]},
+        },
+        id="leaves extra events without ID when the event has no ID",
+    ),
+    pytest.param(
+        with_processor(config({"source_field": "id"}), PSEUDONYMIZER),
+        {"id": "upstream-id", "user": "_PSEUDO_THIS_1__PSEUDO_THIS_2_"},
+        {
+            "event_id": "upstream-id",
+            "data": {
+                "id": "upstream-id",
+                "user": f"<pseudonym:{PSEUDONYM_1}><pseudonym:{PSEUDONYM_2}>",
+                "@metadata": {"event": {"id": "upstream-id"}},
+            },
+            "additional_data": {
+                "extras": [
+                    {
+                        "pseudonym": PSEUDONYM_1,
+                        "origin": mock.ANY,
+                        "@metadata": {"event": {"id": "da1ed570d0e05d8f9d51860a095e0ac6"}},
+                    },
+                    {
+                        "pseudonym": PSEUDONYM_2,
+                        "origin": mock.ANY,
+                        "@metadata": {"event": {"id": "9a73949d3e3f5ac7a9e2c7eb9fb1fbe4"}},
+                    },
+                ]
+            },
+        },
+        id="derives distinct IDs for pseudonyms in sorted order",
+    ),
 )
 
 
@@ -385,7 +488,11 @@ class TestEventId:
             "output": deepcopy(configuration["output"]),
             **deepcopy(configuration.get("additional_outputs", {})),
         }
-        pipeline = Pipeline(config=Configuration(output=output_configs, pipeline=[]))
+        pipeline = Pipeline(
+            config=Configuration(
+                output=output_configs, pipeline=deepcopy(configuration.get("pipeline", []))
+            )
+        )
 
         events = [input_connector.get_next(0.01) for _ in range(2)]
         event_ids = [item.get("@LOGPREP_EVENT_ID") for item in events]
@@ -398,6 +505,8 @@ class TestEventId:
             assert event_ids == [expected["event_id"]] * 2
 
         for item in events:
+            if pipeline._pipeline:
+                pipeline._store_extra_data(pipeline.process_event(item).data)
             pipeline._store_event(item)
 
         for name, output in pipeline._output.items():
@@ -407,15 +516,20 @@ class TestEventId:
             if expected_data is None:
                 assert output.events == []
                 continue
+            # a list holds the documents stored per input event
+            expected_documents = (
+                expected_data if isinstance(expected_data, list) else [expected_data]
+            )
+            assert len(output.events) == 2 * len(expected_documents)
             for index, stored in enumerate(output.events):
-                expected_document = deepcopy(expected_data)
+                expected_document = deepcopy(expected_documents[index % len(expected_documents)])
                 if expected["event_id"] == GENERATED_ID:
+                    event_id = event_ids[index // len(expected_documents)]
                     expected_document = json.loads(
-                        json.dumps(expected_document).replace(GENERATED_ID, event_ids[index])
+                        json.dumps(expected_document).replace(GENERATED_ID, event_id)
                     )
                 assert stored == expected_document
                 assert "@LOGPREP_EVENT_ID" not in stored
-            assert len(output.events) == 2
 
     @pytest.mark.parametrize("configuration, event, error, message", error_test_cases)
     def test_rejects_invalid_event_ids(self, configuration, event, error, message):

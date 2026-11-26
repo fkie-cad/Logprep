@@ -25,6 +25,7 @@ from logprep.util.helper import (
     has_dotted_field,
     pop_dotted_field_value,
 )
+from logprep.util.preprocessor import derive_extra_event_id
 
 
 @define
@@ -161,6 +162,7 @@ class Processor(Component):
                 await self._process_rule(rule, event)
 
     async def _apply_rules_wrapper(self, event: dict[str, FieldValue], rule: "Rule") -> None:
+        extra_data_start = len(self._event.extra_data)
         try:
             data_error = rule.data_error
             if data_error is not None:
@@ -178,11 +180,23 @@ class Processor(Component):
             if self._event is None:
                 raise error
             self._event.mark_failed(ProcessingCriticalError(str(error), rule))
+        self._add_extra_event_ids(rule, extra_data_start)
         if not hasattr(rule, "delete_source_fields"):
             return
         if getattr(rule, "delete_source_fields", False):
             for dotted_field in getattr(rule, "source_fields", []):
                 pop_dotted_field_value(self._event.data, dotted_field)
+
+    def _add_extra_event_ids(self, rule: "Rule", start: int) -> None:
+        """Assigns derived ids to the extra events the rule created. Extra events sharing the
+        same data object, i.e. one document sent to multiple outputs, get the same id."""
+        event_id = self._event.event_id
+        if event_id is None:
+            return
+        ordinals: dict[int, int] = {}
+        for extra in self._event.extra_data[start:]:
+            ordinal = ordinals.setdefault(id(extra.data), len(ordinals))
+            extra.event_id = derive_extra_event_id(self.name, rule.id, event_id, ordinal)
 
     @abstractmethod
     async def _apply_rules(self, event: dict, rule: "Rule"): ...  # pragma: no cover

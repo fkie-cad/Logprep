@@ -277,8 +277,9 @@ class Pseudonymizer(FieldManager):
                 if url_string in plaintext_values:
                     plaintext_values.remove(url_string)
         if plaintext_values:
-            pseudonymized_values = [self._pseudonymize_string(value) for value in plaintext_values]
-            pseudonymize = zip(plaintext_values, pseudonymized_values)
+            clear_values = sorted(plaintext_values)
+            pseudonymized_values = [self._pseudonymize_string(value) for value in clear_values]
+            pseudonymize = zip(clear_values, pseudonymized_values)
             for clear_value, pseudonymized_value in pseudonymize:
                 if clear_value:
                     field_value = re.sub(re.escape(clear_value), pseudonymized_value, field_value)
@@ -288,12 +289,21 @@ class Pseudonymizer(FieldManager):
         if self.pseudonymized_pattern.match(value):
             return value
         pseudonym_dict = self._get_pseudonym_dict_cached(value)
-        for spec in self.config.outputs:
-            pseudonym_event = PseudonymEvent(
-                pseudonym_dict, output_name=spec.output_name, output_target=spec.output_target
-            )
-            if pseudonym_event not in self._event.extra_data:
-                self._event.extra_data.append(pseudonym_event)
+        if not any(
+            isinstance(extra, PseudonymEvent)
+            and extra.data["pseudonym"] == pseudonym_dict["pseudonym"]
+            for extra in self._event.extra_data
+        ):
+            # copy, as the cached dict is shared between events
+            pseudonym_data = dict(pseudonym_dict)
+            for spec in self.config.outputs:
+                self._event.extra_data.append(
+                    PseudonymEvent(
+                        pseudonym_data,
+                        output_name=spec.output_name,
+                        output_target=spec.output_target,
+                    )
+                )
         return self._wrap_hash(pseudonym_dict["pseudonym"])
 
     def _pseudonymize(self, value: str) -> dict[str, str]:

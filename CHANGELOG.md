@@ -19,6 +19,7 @@
 * ci: separate workflows and improve workflow triggers
 * ci: exclude dependabot PRs from pushing images to registries
 * ci: make push-mirror warn (not fail) and push affected branch only
+* util: `extra_events` from any processor now get a deterministic ID if event_id is enabled
 
 ### Bugfix
 * ng: prevent refresh callback failures from interrupting subsequent callbacks

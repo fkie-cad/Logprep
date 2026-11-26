@@ -25,6 +25,7 @@ from logprep.util.helper import (
     has_dotted_field,
     pop_dotted_field_value,
 )
+from logprep.util.preprocessor import LOGPREP_ID_FIELD, derive_extra_event_id
 from logprep.util.rule_loader import RuleLoader
 
 if TYPE_CHECKING:
@@ -226,6 +227,7 @@ class Processor(Component):
                 self._process_rule(rule, event)
 
     def _apply_rules_wrapper(self, event: dict[str, FieldValue], rule: "Rule") -> None:
+        extra_data_start = len(self.result.data)
         try:
             data_error = rule.data_error
             if data_error is not None:
@@ -245,11 +247,22 @@ class Processor(Component):
                 raise error
             self.result.errors.append(ProcessingCriticalError(str(error), rule))
             event.clear()
+        self._add_extra_event_ids(event, rule, extra_data_start)
         if not hasattr(rule, "delete_source_fields"):
             return
         if getattr(rule, "delete_source_fields", False):
             for dotted_field in getattr(rule, "source_fields", []):
                 pop_dotted_field_value(event, dotted_field)
+
+    def _add_extra_event_ids(self, event: dict, rule: "Rule", start: int) -> None:
+        """Assigns derived ids to the extra data documents the rule created."""
+        event_id = event.get(LOGPREP_ID_FIELD)
+        if not isinstance(event_id, str):
+            return
+        for ordinal, (document, _) in enumerate(self.result.data[start:]):
+            document[LOGPREP_ID_FIELD] = derive_extra_event_id(
+                self.name, rule.id, event_id, ordinal
+            )
 
     @abstractmethod
     def _apply_rules(self, event, rule): ...  # pragma: no cover

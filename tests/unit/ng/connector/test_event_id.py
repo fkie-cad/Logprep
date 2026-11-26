@@ -35,6 +35,15 @@ class TestEventId:
             {"input": {**deepcopy(configuration["input"]), "documents": []}}
         )
         output = Factory.create({"output": deepcopy(configuration["output"])})
+        additional_outputs = {
+            name: Factory.create({name: deepcopy(output_config)})
+            for name, output_config in configuration.get("additional_outputs", {}).items()
+        }
+        processors = [
+            Factory.create(deepcopy(entry)) for entry in configuration.get("pipeline", [])
+        ]
+        for processor in processors:
+            await processor.setup()
         raw_events = [
             LogEvent(deepcopy(event), original=None, input_meta=InputMeta()) for _ in range(2)
         ]
@@ -56,6 +65,11 @@ class TestEventId:
         else:
             assert event_ids == [expected["event_id"]] * 2
 
+        for item in events:
+            for processor in processors:
+                await processor.process(item)
+            for extra in item.extra_data:
+                await additional_outputs[extra.output_name].store([extra])
         await output.store(events)
 
         assert len(output.events) == 2
@@ -69,6 +83,10 @@ class TestEventId:
             assert stored.event_id == event_ids[index]
             assert stored.stored
             assert not stored.is_failed()
+
+        for name, additional_output in additional_outputs.items():
+            expected_documents = expected["additional_data"][name]
+            assert [stored.data for stored in additional_output.events] == expected_documents * 2
 
     @pytest.mark.parametrize("configuration, event, error, message", error_test_cases)
     async def test_rejects_invalid_event_ids(self, configuration, event, error, message):

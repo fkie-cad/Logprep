@@ -36,12 +36,23 @@ Configuration properties shared between input types.
 """
 
 from typing import Literal
+from uuid import UUID, uuid5
 
 from attrs import Factory, define, field, validators
 
 from logprep.util.converters import convert_from_dict
 
 LOGPREP_ID_FIELD = "@LOGPREP_EVENT_ID"
+
+_EXTRA_EVENT_ID_NAMESPACE = UUID("4f6b2c1e-9d3a-4e8b-a7c5-1b2d3e4f5a6b")
+
+
+def derive_extra_event_id(processor_name: str, rule_id: str, event_id: str, ordinal: int) -> str:
+    """Derive a deterministic id for the extra event with the given ordinal that a rule of a
+    processor created while processing the event with the given id."""
+    return uuid5(
+        _EXTRA_EVENT_ID_NAMESPACE, f"{processor_name}\x00{rule_id}\x00{event_id}\x00{ordinal}"
+    ).hex
 
 
 @define(kw_only=True)
