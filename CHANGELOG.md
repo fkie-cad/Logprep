@@ -1,5 +1,7 @@
 ## Upcoming Changes
 ### Breaking
+* decoder: `syslog_rfc3164*` only parse `ident` and `pid` if the tag ends with a colon
+* decoder: `syslog_rfc3164*` set `ident` to `None` if no tag is present
 
 ### Features
 * ng: introduce asynchronous getters and resource caching
@@ -29,6 +31,8 @@
 * ng: remove orphaned getter targets after callback cleanup
 * ng: fix resource cleanup during failed setup and configuration validation
 * selective_extractor: `context.now` now replaces `+00:00` with `Z`
+* decoder: fix `syslog_rfc3164*` truncating messages without tag at the first colon
+* decoder: allow multiple spaces between `syslog_rfc3164*` fields
 
 ## 22.0.0
 ### Breaking
