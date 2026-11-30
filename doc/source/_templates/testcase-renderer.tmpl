@@ -36,31 +36,82 @@
    {{ events(before, after) | indent(width=3) }}
 {% endmacro %}
 
-{#extra-safe-macro, doesn't crash on old tuple-based example_test_cases#}
+{# Resolve the test case ID for both legacy and new test case structures #}
+{% macro case_id(item) -%}
+    {%- if item.rule is defined -%}
+        {{ item.id }}
+    {%- elif item.values is defined and item.values -%}
+        {%- if item.values[0].rule is defined -%}
+            {{ item.id or item.values[0].id }}
+        {%- else -%}
+            {{ item.id }}
+        {%- endif -%}
+    {%- else -%}
+        {{ item[0] }}
+    {%- endif -%}
+{%- endmacro %}
+
+{# Support both legacy and new test case structures during migration #}
 {% macro case_from_item(item, is_open) %}
-    {# Unwrap pytest.param if present, otherwise use the item directly #}
-    {% set test_case = item.values[0] if item.values is defined and item.values else item %}
-    {% set test_id = item.id if item.id is defined else test_case.id %}
+    {% set test_id = case_id(item) %}
 
-    {# Safely extract context, falling back to None if undefined #}
-    {% set context = test_case.context if test_case.context is defined else None %}
+    {% if item.rule is defined %}
+        {# ProcessorTestCase #}
+        {% set rule = item.rule %}
+        {% set event = item.event %}
+        {% set expected = item.expected %}
+        {% set context = item.context | default(none) %}
 
-    {{- render_case("Example: " ~ test_id, "light-bulb", test_case.rule, test_case.event, test_case.expected, context, is_open) }}
+    {% elif item.values is defined and item.values %}
+        {% if item.values[0].rule is defined %}
+            {# ProcessorTestCase wrapped in pytest.param #}
+            {% set case = item.values[0] %}
+            {% set rule = case.rule %}
+            {% set event = case.event %}
+            {% set expected = case.expected %}
+            {% set context = case.context | default(none) %}
+        {% else %}
+            {# Legacy pytest.param #}
+            {% set rule = item.values[0] %}
+            {% set event = item.values[1] %}
+            {% set expected = item.values[2] %}
+            {% set context = item.values[3] if (
+                item.values | length > 3 and item.values[3] is mapping
+            ) else none %}
+        {% endif %}
+
+    {% else %}
+        {# Legacy tuple-based test case #}
+        {% set rule = item[1] %}
+        {% set event = item[2] %}
+        {% set expected = item[3] %}
+        {% set context = none %}
+    {% endif %}
+
+    {{- render_case(
+        "Example: " ~ test_id,
+        "light-bulb",
+        rule,
+        event,
+        expected,
+        context,
+        is_open
+    ) }}
 {% endmacro %}
 
-{#simpler macro for only new MockContext-based example_test_cases. Use this after converting all cases.
-{% macro case_from_item(item, is_open) %}
-    {% set test_case = item.values[0] if item.values is defined and item.values else item %}
-    {% set test_id = item.id if item.id is defined else test_case.id %}
-
-    {{- render_case("Example: " ~ test_id, "light-bulb", test_case.rule, test_case.event, test_case.expected, test_case.context | default(none), is_open) }}
-{% endmacro %}
-#}
-
-
+{# Resolve primary and additional examples #}
 {% set primary = data.example_test_cases if data.example_test_cases is defined else data.test_cases %}
-{% set primary_ids = data.example_test_cases | map(attribute="id") | list %}
-{% set extra = data.test_cases | rejectattr("id", "in", primary_ids) | list %}
+{% set ns = namespace(primary_ids=[], extra=[]) %}
+
+{% for item in primary %}
+    {% set ns.primary_ids = ns.primary_ids + [case_id(item)] %}
+{% endfor %}
+
+{% for item in data.test_cases %}
+    {% if case_id(item) not in ns.primary_ids %}
+        {% set ns.extra = ns.extra + [item] %}
+    {% endif %}
+{% endfor %}
 
 {# --- actual template --- #}
 
@@ -68,11 +119,11 @@
    {{- case_from_item(item, false) }}
 {% endfor %}
 
-{% if extra %}
+{% if ns.extra %}
 .. dropdown:: Additional examples
    :icon: list-unordered
 
-   {% for item in extra %}
+   {% for item in ns.extra %}
       {{- case_from_item(item, false) | indent(width=3) }}
    {% endfor %}
 {% endif %}
