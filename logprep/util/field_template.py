@@ -1260,14 +1260,11 @@ def _validate_operation(
                     "the root must be declared in static_context or runtime_roots"
                 )
 
-            if op.context in runtime_roots:
-                return
-
-            if accepts_missing:
-                # Log here that missing allowed for static lookup, this should not be done because it will always eveluate to the same thing
-                return
-
-            if get_field_value(static_context[op.context], op.path) is MISSING:
+            if (
+                not op.context in runtime_roots
+                and not accepts_missing
+                and get_field_value(static_context[op.context], op.path) is MISSING
+            ):
                 raise FieldTemplateConfigError(
                     f"Cannot resolve lookup path {op.path!r} "
                     f"in static context root {op.context!r}"
@@ -1290,9 +1287,6 @@ def _validate_operation(
             arguments: list[tuple[int | str, Operation]] = [*enumerate(op.args), *op.kwargs.items()]
             for arg, value in arguments:
                 accepts_missing = function.accepts_missing(arg)
-                if accepts_missing and not isinstance(value, Lookup):
-                    # Log this here somehow
-                    pass
 
                 _validate_operation(
                     value, static_context, runtime_roots, functions, accepts_missing=accepts_missing

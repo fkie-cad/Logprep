@@ -1,7 +1,7 @@
 import inspect
 from collections.abc import Callable, ItemsView, Mapping, ValuesView
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final, TypeAlias
+from typing import TYPE_CHECKING, Final, Literal, TypeAlias
 
 from attr import Factory, define, field
 
@@ -20,6 +20,10 @@ _SINGLE_VALUE_KINDS: Final = (
 )
 _FIXED_POSITIONAL: Final = (
     inspect.Parameter.POSITIONAL_ONLY,
+    inspect.Parameter.POSITIONAL_OR_KEYWORD,
+)
+_KEYWORD_BINDABLE: Final = (
+    inspect.Parameter.KEYWORD_ONLY,
     inspect.Parameter.POSITIONAL_OR_KEYWORD,
 )
 
@@ -80,13 +84,20 @@ class Function:
         Positional arguments collected by ``*args`` never accept ``MISSING``.
         Callers must have bound the arguments to the signature successfully.
         """
+        kinds: tuple[inspect._ParameterKind, ...]
         if isinstance(argument, str):
-            return argument in self.allowed_missing_params
+            parameter = self.signature.parameters.get(argument)
+            kinds = _KEYWORD_BINDABLE
+        else:
+            parameters = tuple(self.signature.parameters.values())
+            parameter = parameters[argument] if argument < len(parameters) else None
+            kinds = _FIXED_POSITIONAL
 
-        parameters = tuple(self.signature.parameters.values())
-        if argument < len(parameters) and parameters[argument].kind in _FIXED_POSITIONAL:
-            return parameters[argument].name in self.allowed_missing_params
-        return False
+        return (
+            parameter is not None
+            and parameter.kind in kinds
+            and parameter.name in self.allowed_missing_params
+        )
 
 
 def concat(*values: str) -> str:
