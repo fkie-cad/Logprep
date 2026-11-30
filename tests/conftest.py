@@ -12,40 +12,38 @@
 """Global configuration and fixtures for all pytest-based tests"""
 
 import contextlib
-import csv
 import functools
 import gc
-import inspect
 import json
 import re
 import shutil
 import time
 from collections import deque
-from collections.abc import Generator, Sequence
+from collections.abc import Sequence
 from copy import deepcopy
 from multiprocessing import active_children, set_start_method
 from pathlib import Path
-from typing import Any, AsyncGenerator, Callable, Literal, TypeAlias
+from typing import Any, AsyncGenerator, Callable
 from unittest import mock
 
 import pytest
 import responses
 from _pytest.mark.structures import ParameterSet
 from aiointercept import CallbackResult, aiointercept
-from attrs import define, field
 from prometheus_client import REGISTRY
 
 from logprep.ng.util.getter import HttpGetter as NGHttpGetter
 from logprep.ng.util.getter import RefreshableGetter as NGRefreshableGetter
 from logprep.registry import Registry
 from logprep.util.defaults import ENV_NAME_LOGPREP_GETTER_CONFIG
-from logprep.util.environ import _ENV_SNAPSHOT
 from logprep.util.getter import RefreshableGetter
-from logprep.util.helper import MISSING, FieldValue, JsonObject, Missing
+from logprep.util.helper import MISSING
+from tests.benchmark import Benchmark
 from tests.unit.ng.processor.base import (
     BaseProcessorTestCase as NgBaseProcessorTestCase,
 )
 from tests.unit.processor.base import BaseProcessorTestCase
+from tests.utils import Endpoint, File, Response
 
 
 @pytest.fixture(autouse=True)
@@ -115,165 +113,6 @@ def cleanup_child_processes():
     for child in active_children():
         child.terminate()
         child.join(timeout=2)
-
-
-class _MockEnv(contextlib.ContextDecorator, contextlib.AsyncContextDecorator):
-    """Context manager and decorator returned by :code:`mock_env`."""
-
-    def __init__(self, env_dict):
-        self._env_dict = env_dict
-        self._original = None
-        self._environ_patch = None
-
-    def _recreate_cm(self):
-        return type(self)(self._env_dict)
-
-    def __enter__(self):
-        self._original = dict(_ENV_SNAPSHOT)
-        _ENV_SNAPSHOT.clear()
-        _ENV_SNAPSHOT.update(self._env_dict)
-        self._environ_patch = mock.patch("os.environ", self._env_dict)
-        self._environ_patch.start()
-        return _ENV_SNAPSHOT
-
-    def __exit__(self, *exc_info):
-        self._environ_patch.stop()
-        _ENV_SNAPSHOT.clear()
-        _ENV_SNAPSHOT.update(self._original)
-        return False
-
-    async def __aenter__(self):
-        return self.__enter__()
-
-    async def __aexit__(self, *exc_info):
-        return self.__exit__(*exc_info)
-
-    def __call__(self, func):
-        if inspect.iscoroutinefunction(func):
-            return contextlib.AsyncContextDecorator.__call__(self, func)
-        return contextlib.ContextDecorator.__call__(self, func)
-
-
-def mock_env(env_dict: dict) -> _MockEnv:
-    """
-    Mock helper to update the env snapshot.
-    Supports sync / async and decorator / context manager use cases.
-
-    Usage:
-        @mock_env({"PYTEST_TEST_TOKEN": "mytoken"})
-        def test_something():
-            ...
-
-        @mock_env({"PYTEST_TEST_TOKEN": "mytoken"})
-        async def test_something_async():
-            ...
-
-        def test_something_else():
-            with mock_env({"PYTEST_TEST_TOKEN": "mytoken"}):
-                ...
-    """
-    return _MockEnv(env_dict)
-
-
-@define(kw_only=True, slots=True)
-class File:
-    """Mocks a file by providing either a json-body from code or a path to copy a file from"""
-
-    path: str = ""
-    source_path: str | None = None
-    body: str | bytes | None = None
-    json: FieldValue | Missing = MISSING
-
-    def __post_init__(self):
-        has_source = self.source_path is not None
-        has_body = self.body is not None
-        if has_source == has_body:
-            if self.source_path is None and self.body is None:
-                raise TypeError("Value needed for at least one: source_path, body")
-
-            raise ValueError("Setting both source and body is not allowed.")
-
-
-@define(kw_only=True)
-class Response:
-    status: int = 200
-    reason: str | None = None
-    body: str | bytes | None = None
-    json: FieldValue | Missing = MISSING
-    content_type: str | None = None
-    headers: dict[str, str] | None = None
-
-    def get_body(self) -> str | bytes | None:
-        if self.json is not MISSING:
-            return json.dumps(self.json)
-        return self.body or ""
-
-    def get_content_type(self) -> str:
-        if self.content_type is not None:
-            return self.content_type
-        if self.json is not MISSING:
-            return "application/json"
-        return "text/plain"
-
-
-@define(kw_only=True)
-class Endpoint(Response):
-    url: str | None = None
-    url_pattern: str | re.Pattern[str] | None = None
-    method: Literal["HEAD", "GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"] = "GET"
-    responses: Sequence[Response] | None = None
-    repeat: bool | int = True
-    _call_count: int = 0
-
-    def get_url(self) -> str | re.Pattern[str]:
-        if self.url_pattern is not None:
-            if isinstance(self.url_pattern, str):
-                return re.compile(self.url_pattern)
-            return self.url_pattern
-        if self.url is None:
-            return re.compile(r"https?:.*")
-        return self.url
-
-    @property
-    def call_count(self) -> int:
-        return self._call_count
-
-    def on_call(self, *_args, **_kwargs) -> None:
-        self._call_count += 1
-
-    def get_requests(self) -> Generator[tuple[Response, bool]]:
-        if self.responses is None:
-            yield self, True
-        else:
-            for index, res in enumerate(self.responses):
-
-                yield res, index == (len(self.responses) - 1)
-
-
-Context: TypeAlias = list[Endpoint | File]
-BaseIP: str = "http://fdh"
-BaseURL: str = "http://localhost"
-
-
-@define(kw_only=True, slots=True, frozen=True)
-class ProcessorTestCase:
-    id: str
-    rule: dict[str, Any]
-    event: JsonObject
-    expected: Any
-    expected_extras: list[tuple[JsonObject, list[tuple[str, str]]]] = field(factory=list)
-    context: Context | None = None
-
-    def case_to_param(self) -> ParameterSet:
-        """Export a ProcessorTestCase as a Pytest-ParameterSet.
-        Uses a deepcopy to avoid problems with in-place changes on event.
-        """
-        return pytest.param(deepcopy(self), id=self.id)
-
-
-@define(kw_only=True, slots=True, frozen=True)
-class ProcessorFailureTestCase(ProcessorTestCase):
-    error_message: str
 
 
 @pytest.fixture
@@ -436,7 +275,7 @@ FIELD_VALUE_TEST_CASES = [
 ]
 
 
-def get_benchmark_key(item) -> tuple[str, str] | None:
+def _get_benchmark_key(item) -> tuple[str, str] | None:
     parent_class = item.parent.cls
     match = re.match(r".*test_testcases\[(.*)\]$", item.name)
     if (
@@ -464,52 +303,16 @@ def pytest_collection_modifyitems(session, config, items):
     if not config.getoption("--processor-benchmark"):
         return
     for item in items:
-        if get_benchmark_key(item) is None:
+        if _get_benchmark_key(item) is None:
             item.add_marker(pytest.mark.skip)
             continue
-
-
-class Benchmark:
-    CSV_HEADER = (
-        "Processor",
-        "Test Case",
-        "NG",
-        "Min Duration (ns)",
-        "Max Duration (ns)",
-        "Median Duration (ns)",
-        "Mean Duration (ns)",
-    )
-
-    def __init__(self, processor: str, name: str, ng: bool, meassures_ns: list[int]):
-        self.processor = processor
-        self.name = name
-        self.ng = ng
-        meassures_ns.sort()
-        self.min_value = meassures_ns[0]
-        self.max_value = meassures_ns[-1]
-        self.median_value = meassures_ns[len(meassures_ns) // 2]
-        self.mean_value = sum(meassures_ns) // len(meassures_ns)
-
-    def get_csv_line(self):
-        return (
-            self.processor,
-            self.name,
-            self.ng,
-            self.min_value,
-            self.max_value,
-            self.median_value,
-            self.mean_value,
-        )
-
-
-benchmark_results: list[Benchmark] = []
 
 
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_call(item):
     if not item.session.config.getoption("--processor-benchmark"):
         return (yield)
-    processor, test_id = get_benchmark_key(item)
+    processor, test_id = _get_benchmark_key(item)
     test_self = item.obj.__self__
     assert isinstance(test_self, (BaseProcessorTestCase, NgBaseProcessorTestCase))
     if_async = isinstance(test_self, NgBaseProcessorTestCase)
@@ -527,7 +330,7 @@ def pytest_runtest_call(item):
         finally:
             gc.enable()
 
-        benchmark_results.append(Benchmark(processor, test_id, False, meassures_ns))
+        Benchmark.add_result(processor, test_id, "legacy", meassures_ns)
 
         # original rule needs to be modified in place
         original_apply_rules(event, rule)
@@ -544,7 +347,7 @@ def pytest_runtest_call(item):
         finally:
             gc.enable()
 
-        benchmark_results.append(Benchmark(processor, test_id, True, meassures_ns))
+        Benchmark.add_result(processor, test_id, "ng", meassures_ns)
 
         # original rule needs to be modified in place
         await original_apply_rules(event, rule)
@@ -563,8 +366,4 @@ def pytest_runtest_call(item):
 def pytest_sessionfinish(session, exitstatus):
     if not session.config.getoption("--processor-benchmark"):
         return
-    with open("benchmarks.csv", "w") as csvfile:
-        writer = csv.writer(csvfile)
-        writer.writerow(Benchmark.CSV_HEADER)
-        for benchmark in benchmark_results:
-            writer.writerow(benchmark.get_csv_line())
+    Benchmark.write_csv_file("benchmarks.csv")

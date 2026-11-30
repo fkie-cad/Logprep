@@ -25,8 +25,8 @@ from logprep.ng.abc.input import Input
 from logprep.ng.abc.output import Output
 from logprep.util.helper import FieldValue, get_dotted_field_value
 from logprep.util.time import TimeParser
-from tests.conftest import mock_env
 from tests.unit.ng.component.base import BaseComponentTestCase
+from tests.utils import mock_env
 
 ConnectorTypeT = typing.TypeVar("ConnectorTypeT", bound=Connector)
 InputTypeT = typing.TypeVar("InputTypeT", bound=Input)

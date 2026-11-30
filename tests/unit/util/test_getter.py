@@ -34,7 +34,7 @@ from logprep.util.getter import (
     RefreshableGetterError,
     refresh_getters,
 )
-from tests.conftest import mock_env
+from tests.utils import mock_env
 
 yaml = YAML(pure=True, typ="safe")
 

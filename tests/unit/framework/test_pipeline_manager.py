@@ -24,8 +24,8 @@ from logprep.util.configuration import Configuration, MetricsConfig
 from logprep.util.defaults import DEFAULT_LOG_CONFIG, EXITCODES
 from logprep.util.logging import logqueue
 from logprep.util.queue import Queue
-from tests.conftest import mock_env
 from tests.testdata.metadata import path_to_config
+from tests.utils import mock_env
 
 
 @pytest.fixture(name="config_path")

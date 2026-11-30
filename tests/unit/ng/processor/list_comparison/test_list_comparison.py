@@ -19,7 +19,6 @@ from logprep.ng.util.getter import (
 )
 from logprep.processor.base.exceptions import ProcessingWarning
 from logprep.util.defaults import ENV_NAME_LOGPREP_GETTER_CONFIG
-from tests.conftest import Endpoint, Response, mock_env
 from tests.unit.ng.processor.base import BaseProcessorTestCase
 from tests.unit.processor.list_comparison.test_list_comparison import (
     HTTP_DYNAMIC_BASE_PATH,
@@ -32,6 +31,7 @@ from tests.unit.processor.list_comparison.test_list_comparison import (
 from tests.unit.processor.list_comparison.test_list_comparison import (
     test_cases as non_ng_test_cases,
 )
+from tests.utils import Endpoint, Response, mock_env
 
 
 async def _compare_sets(rule: ListComparisonRule, event: dict | None = None) -> dict[str, set]:

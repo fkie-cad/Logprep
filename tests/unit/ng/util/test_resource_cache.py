@@ -12,7 +12,7 @@ from logprep.ng.util.resource_cache import (
     ResourceCache,
     RetrievalContextError,
 )
-from tests.conftest import Endpoint, mock_env
+from tests.utils import Endpoint, mock_env
 
 
 class TestResourceCache:

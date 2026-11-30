@@ -13,8 +13,8 @@ from logprep.processor.base.exceptions import ProcessingWarning
 from logprep.processor.network_comparison.rule import NetworkComparisonRule
 from logprep.util.defaults import ENV_NAME_LOGPREP_GETTER_CONFIG
 from logprep.util.getter import HttpGetter, RefreshableGetter
-from tests.conftest import mock_env
 from tests.unit.processor.base import BaseProcessorTestCase
+from tests.utils import mock_env
 
 LOCAL_BASE_PATH = "tests/testdata/unit/network_comparison/rules"
 

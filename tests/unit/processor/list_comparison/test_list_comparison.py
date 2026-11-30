@@ -19,8 +19,8 @@ from logprep.util.getter import (
     RefreshableGetter,
     refresh_getters,
 )
-from tests.conftest import mock_env
 from tests.unit.processor.base import BaseProcessorTestCase
+from tests.utils import mock_env
 
 NOT_SET = object()
 """A sentinel object to indicate that a value has not been provided."""

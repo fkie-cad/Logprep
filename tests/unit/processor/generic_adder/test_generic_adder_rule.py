@@ -12,7 +12,7 @@ from logprep.factory_error import InvalidResourcesError
 from logprep.processor.generic_adder.rule import GenericAdderRule, UriConfig
 from logprep.util.defaults import ENV_NAME_LOGPREP_GETTER_CONFIG
 from logprep.util.getter import GetterFactory, HttpGetter
-from tests.conftest import mock_env
+from tests.utils import mock_env
 
 
 @pytest.fixture(name="rule_definition")

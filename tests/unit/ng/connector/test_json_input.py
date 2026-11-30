@@ -20,8 +20,8 @@ from logprep.factory import Factory
 from logprep.ng.abc.event import InputMeta, LogEvent
 from logprep.ng.abc.input import CriticalInputError
 from logprep.util.time import TimeParser
-from tests.conftest import mock_env
 from tests.unit.ng.connector.base import BaseInputTestCase
+from tests.utils import mock_env
 
 
 @pytest.mark.skip

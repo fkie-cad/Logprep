@@ -16,7 +16,7 @@ from logprep.util.resource_cache import (
     ResourceCache,
     RetrievalContextError,
 )
-from tests.conftest import mock_env
+from tests.utils import mock_env
 
 
 class TestResourceCache:

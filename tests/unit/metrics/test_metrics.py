@@ -23,7 +23,7 @@ from prometheus_client.metrics import MetricWrapperBase
 from logprep.abc.component import Component
 from logprep.metrics import metrics as metrics_module
 from logprep.metrics.metrics import CounterMetric, GaugeMetric, HistogramMetric, Metric
-from tests.conftest import mock_env
+from tests.utils import mock_env
 
 
 @define(frozen=True, kw_only=True)

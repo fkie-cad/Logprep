@@ -18,7 +18,6 @@ from logprep.ng.util.getter import HttpGetter
 from logprep.processor.base.exceptions import (
     ProcessingWarning,
 )
-from tests.conftest import Endpoint
 from tests.unit.ng.processor.base import BaseProcessorTestCase
 from tests.unit.processor.generic_adder.test_generic_adder import (
     dynamic_uri_failure_test_cases as non_ng_dynamic_uri_failure_test_cases,
@@ -29,6 +28,7 @@ from tests.unit.processor.generic_adder.test_generic_adder import (
 from tests.unit.processor.generic_adder.test_generic_adder import (
     test_cases as non_ng_test_cases,
 )
+from tests.utils import Endpoint
 
 RULES_DIR_MISSING = "tests/testdata/unit/generic_adder/rules_missing"
 RULES_DIR_INVALID = "tests/testdata/unit/generic_adder/rules_invalid"
