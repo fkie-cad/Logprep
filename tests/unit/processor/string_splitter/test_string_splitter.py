@@ -318,6 +318,7 @@ class TestStringSplitter(BaseProcessorTestCase):
     def test_testcases_failure_handling(self, case: ProcessorFailureTestCase, provision_context):
         if case.context is not None:
             provision_context(case.context)
+
         config = deepcopy(self.CONFIG)
         config["rules"] = [case.rule]
 
