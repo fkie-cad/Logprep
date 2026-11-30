@@ -33,8 +33,10 @@ repos:
     rev: v1.18.2
     hooks:
       - id: mypy
-        additional_dependencies: [attrs, types-requests, types-psutil, types-PyYaml]
+        additional_dependencies: [attrs, types-requests, types-psutil, types-PyYaml, types-python-dateutil, types-aiofiles]
   - repo: https://github.com/google/yamlfmt
     rev: v0.21.0
     hooks:
       - id: yamlfmt
+        # helm templates are go templates producing yaml, not yaml
+        exclude: /templates/

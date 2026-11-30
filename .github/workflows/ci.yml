@@ -33,9 +33,9 @@ jobs:
   check-uv-lockfile:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # https://github.com/actions/checkout/releases/tag/v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # https://github.com/actions/checkout/releases/tag/v7.0.1
       - name: Install uv and set the Python version
-        uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # https://github.com/astral-sh/setup-uv/releases/tag/v8.0.0
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # https://github.com/astral-sh/setup-uv/releases/tag/v10.3.3
         with:
           enable-cache: true
       - name: Check lockfile is consistent with pyproject.toml
@@ -44,7 +44,7 @@ jobs:
     runs-on: ubuntu-24.04
     if: ${{ !contains(github.event.pull_request.labels.*.name, 'no-changelog-update') }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # https://github.com/actions/checkout/releases/tag/v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # https://github.com/actions/checkout/releases/tag/v7.0.1
         with:
           fetch-depth: 0
       - name: Check if changes are limited to upcoming changes
@@ -53,7 +53,7 @@ jobs:
     runs-on: ubuntu-24.04
     if: ${{ !contains(github.event.pull_request.labels.*.name, 'changelog-history-fix') && !startsWith(github.event.pull_request.title, 'release:') }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # https://github.com/actions/checkout/releases/tag/v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # https://github.com/actions/checkout/releases/tag/v7.0.1
         with:
           fetch-depth: 0
       - name: Check if changes are limited to upcoming changes
@@ -88,9 +88,9 @@ jobs:
       matrix:
         python-version: ["3.11"]
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # https://github.com/actions/checkout/releases/tag/v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # https://github.com/actions/checkout/releases/tag/v7.0.1
       - name: Install uv and set the Python version
-        uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # https://github.com/astral-sh/setup-uv/releases/tag/v8.0.0
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # https://github.com/astral-sh/setup-uv/releases/tag/v10.3.3
         with:
           enable-cache: true
       - name: Install pandoc
@@ -99,22 +99,54 @@ jobs:
           sudo apt-get -y install pandoc
       - name: Install uv and sync deps
         run: |
-          uv sync --frozen --extra doc
-      - name: Build docs
+          # doc build currently needs pytest --> dev as well
+          uv sync --frozen --extra dev --extra doc
+      - name: Build docs and fail on warnings
         run: |
           cd doc
-          uv run sphinx-apidoc -fT -o source/module_reference ../logprep
-          uv run make clean html
+          uv run make clean html SPHINXOPTS="--fail-on-warning"
   documentation-preview:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: write
     steps:
-      - uses: readthedocs/actions/preview@b8bba1484329bda1a3abe986df7ebc80a8950333 # https://github.com/readthedocs/actions/releases/tag/v1.5
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # https://github.com/actions/github-script/releases/tag/v9.0.0
         with:
-          project-slug: logprep
-          project-language: en
-          platform: community
-          single-version: 'true'
-          message-template: "---\n<a name=\"readthedocs-preview\"></a>The rendered docs for this PR can be found [here]({docs-pr-index-url})."
+          script: |
+            const pull_number = context.issue.number;
+            const url = `https://logprep--${pull_number}.org.readthedocs.build/`;
+            const placeholder = "(#readthedocs-preview)";
+
+            const { data: pull } = await github.rest.pulls.get({ ...context.repo, pull_number });
+            const body = pull.body ?? "";
+
+            if (body.includes(url)) {
+              core.info("Preview link already present.");
+              return;
+            }
+            let new_body;
+            if (body.includes(placeholder)) {
+              new_body = body.replace(placeholder, `(${url})`);
+            } else {
+              // fallback for no template (CLI, bots): append as footer or plain link
+              const link = `[Preview for docs](${url})`;
+              new_body = body.trim() ? `${body.trimEnd()}\n\n---\n\n${link}` : link;
+            }
+            try {
+              await github.rest.pulls.update({
+                ...context.repo,
+                pull_number,
+                body: new_body,
+              });
+              core.info(`Added preview link: ${url}`);
+            } catch (err) {
+              // exit gracefully if permissions were not given
+              if (err.status === 403) {
+                core.warning(`Could not edit PR description (read-only token). Preview: ${url}`);
+                return;
+              }
+              throw err;
+            }
   code-quality:
     uses: ./.github/workflows/code-quality.yml
     secrets: inherit
@@ -142,7 +174,7 @@ jobs:
       - containerbuild
       - check-examples
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # https://github.com/actions/checkout/releases/tag/v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # https://github.com/actions/checkout/releases/tag/v7.0.1
         with:
           fetch-depth: 0
       - name: Verify needs list covers every job in this file
