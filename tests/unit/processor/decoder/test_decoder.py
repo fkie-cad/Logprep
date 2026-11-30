@@ -200,6 +200,31 @@ example_test_cases = [
                 "delete_source_fields": True,
             },
         },
+        {
+            "message": "<13>Apr 16 15:08:30 192.168.0.58 LOGSTASH[-]: <38>Apr 16 17:08:30 howard systemd-logind: New session 75 of user robe."
+        },
+        {
+            "parsed": {
+                "host": "192.168.0.58",
+                "ident": "LOGSTASH",
+                "message": "<38>Apr 16 17:08:30 howard systemd-logind: New session 75 of user robe.",
+                "pid": "-",
+                "pri": "13",
+                "time": "Apr 16 15:08:30",
+            },
+        },
+        id="parse syslog rfc 3164 with non-numeric pid",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc3164",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
         {"message": "<38>Oct 3 10:15:37 myhost Connection from 1.2.3.4:22 closed"},
         {
             "parsed": {
@@ -290,6 +315,372 @@ example_test_cases = [
                 "delete_source_fields": True,
             },
         },
+        {"message": "<166>Oct 3 10:15:37 fw01 : %ASA-6-302013: Built outbound"},
+        {
+            "parsed": {
+                "host": "fw01",
+                "ident": None,
+                "message": "%ASA-6-302013: Built outbound",
+                "pid": None,
+                "pri": "166",
+                "time": "Oct 3 10:15:37",
+            }
+        },
+        id="parse syslog rfc 3164 with empty tag",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc3164_local",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
+        {"message": "<166>Oct 3 10:15:37 : %ASA-6-302013: Built outbound"},
+        {
+            "parsed": {
+                "ident": None,
+                "message": "%ASA-6-302013: Built outbound",
+                "pid": None,
+                "pri": "166",
+                "time": "Oct 3 10:15:37",
+            }
+        },
+        id="parse syslog rfc 3164 local with empty tag",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc3164",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
+        {"message": "<38>Oct 3 10:15:37 myhost ::1 connected"},
+        {
+            "parsed": {
+                "host": "myhost",
+                "ident": None,
+                "message": "::1 connected",
+                "pid": None,
+                "pri": "38",
+                "time": "Oct 3 10:15:37",
+            }
+        },
+        id="parse syslog rfc 3164 with colon at message start",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc3164",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
+        {"message": "<38>Oct 3 10:15:37 myhost http://example.com is down"},
+        {
+            "parsed": {
+                "host": "myhost",
+                "ident": None,
+                "message": "http://example.com is down",
+                "pid": None,
+                "pri": "38",
+                "time": "Oct 3 10:15:37",
+            },
+        },
+        id="parse syslog rfc 3164 without space after colon is not a tag",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc3164",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
+        {
+            "message": "<38>Oct 3 10:15:37 myhost (sd-pam)[1]: pam_unix(systemd-user:session): session closed"
+        },
+        {
+            "parsed": {
+                "host": "myhost",
+                "ident": "(sd-pam)",
+                "message": "pam_unix(systemd-user:session): session closed",
+                "pid": "1",
+                "pri": "38",
+                "time": "Oct 3 10:15:37",
+            }
+        },
+        id="parse syslog rfc 3164 with parentheses in tag",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc3164",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
+        {"message": "<38>Oct 3 10:15:37 myhost java[1]: Exception\n\tat Foo.bar(Foo.java:1)"},
+        {
+            "parsed": {
+                "host": "myhost",
+                "ident": "java",
+                "message": "Exception\n\tat Foo.bar(Foo.java:1)",
+                "pid": "1",
+                "pri": "38",
+                "time": "Oct 3 10:15:37",
+            }
+        },
+        id="parse syslog rfc 3164 with multi-line message",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc3164_local",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
+        {"message": "<38>Oct 3 10:15:37 java[1]: Exception\n\tat Foo.bar(Foo.java:1)"},
+        {
+            "parsed": {
+                "ident": "java",
+                "message": "Exception\n\tat Foo.bar(Foo.java:1)",
+                "pid": "1",
+                "pri": "38",
+                "time": "Oct 3 10:15:37",
+            }
+        },
+        id="parse syslog rfc 3164 local with multi-line message",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc3164",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
+        {"message": "<38>Oct 3 10:15:37 myhost sshd[1]: Hello\n"},
+        {
+            "parsed": {
+                "host": "myhost",
+                "ident": "sshd",
+                "message": "Hello",
+                "pid": "1",
+                "pri": "38",
+                "time": "Oct 3 10:15:37",
+            }
+        },
+        id="parse syslog rfc 3164 without trailing line break in message",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc3164",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
+        {"message": "<38>Oct 3 10:15:37 myhost sshd[1]: Hello\r\nWorld\r\n"},
+        {
+            "parsed": {
+                "host": "myhost",
+                "ident": "sshd",
+                "message": "Hello\r\nWorld",
+                "pid": "1",
+                "pri": "38",
+                "time": "Oct 3 10:15:37",
+            },
+        },
+        id="parse syslog rfc 3164 without trailing crlf line break in message",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc3164",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
+        {"message": "<38>NOV 30 10:00:00 myhost sshd: Hello"},
+        {
+            "parsed": {
+                "host": "myhost",
+                "ident": "sshd",
+                "message": "Hello",
+                "pid": None,
+                "pri": "38",
+                "time": "NOV 30 10:00:00",
+            }
+        },
+        id="parse syslog rfc 3164 with uppercase month",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc3164",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
+        {"message": "<38>Nov 30 10:00:00.123 myhost sshd: Hello"},
+        {
+            "parsed": {
+                "host": "myhost",
+                "ident": "sshd",
+                "message": "Hello",
+                "pid": None,
+                "pri": "38",
+                "time": "Nov 30 10:00:00.123",
+            }
+        },
+        id="parse syslog rfc 3164 with fractional seconds",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc3164",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
+        {"message": "<38>Nov 30 10:00:00,123 myhost sshd: Hello"},
+        {
+            "parsed": {
+                "host": "myhost",
+                "ident": "sshd",
+                "message": "Hello",
+                "pid": None,
+                "pri": "38",
+                "time": "Nov 30 10:00:00,123",
+            }
+        },
+        id="parse syslog rfc 3164 with comma separated fractional seconds",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc3164",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
+        {"message": "<38>Nov 30 2026 10:00:00 myhost sshd: Hello"},
+        {
+            "parsed": {
+                "host": "myhost",
+                "ident": "sshd",
+                "message": "Hello",
+                "pid": None,
+                "pri": "38",
+                "time": "Nov 30 2026 10:00:00",
+            }
+        },
+        id="parse syslog rfc 3164 with year after day",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc3164",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
+        {"message": "<38>2026-11-30T10:00:00.123456+01:00 myhost sshd[1]: Hello"},
+        {
+            "parsed": {
+                "host": "myhost",
+                "ident": "sshd",
+                "message": "Hello",
+                "pid": "1",
+                "pri": "38",
+                "time": "2026-11-30T10:00:00.123456+01:00",
+            }
+        },
+        id="parse syslog rfc 3164 with rfc 3339 timestamp",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc3164_local",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
+        {"message": "<34>2026-11-30T10:00:00Z su[1]: ok"},
+        {
+            "parsed": {
+                "ident": "su",
+                "message": "ok",
+                "pid": "1",
+                "pri": "34",
+                "time": "2026-11-30T10:00:00Z",
+            }
+        },
+        id="parse syslog rfc 3164 local with rfc 3339 timestamp",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc3164_local",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
+        {"message": "<166>Nov 30 2026 10:00:00: %ASA-6-302013: Built"},
+        {
+            "parsed": {
+                "ident": None,
+                "message": "%ASA-6-302013: Built",
+                "pid": None,
+                "pri": "166",
+                "time": "Nov 30 2026 10:00:00",
+            }
+        },
+        id="parse syslog rfc 3164 local with colon after timestamp",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc3164",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
         {"message": "<38>Oct 3 10:15:37 myhost sshd: Accepted from 1.2.3.4:22"},
         {
             "parsed": {
@@ -325,6 +716,51 @@ example_test_cases = [
             }
         },
         id="parse syslog rfc 3164 with space padded day",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc3164",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
+        {"message": "<133> Feb 25 14:09:07 webserver syslogd: restart"},
+        {
+            "parsed": {
+                "host": "webserver",
+                "ident": "syslogd",
+                "message": "restart",
+                "pid": None,
+                "pri": "133",
+                "time": "Feb 25 14:09:07",
+            }
+        },
+        id="parse syslog rfc 3164 with space after pri",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc3164_local",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
+        {"message": "<133> Feb 25 14:09:07 syslogd: restart"},
+        {
+            "parsed": {
+                "ident": "syslogd",
+                "message": "restart",
+                "pid": None,
+                "pri": "133",
+                "time": "Feb 25 14:09:07",
+            }
+        },
+        id="parse syslog rfc 3164 local with space after pri",
     ),
     pytest.param(
         {
@@ -490,6 +926,321 @@ example_test_cases = [
             },
         },
         id="parse syslog rfc 5424",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc5424",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
+        {
+            "message": "<34>1 2003-10-11T22:14:15.003Z mymachine.example.com su - ID47 - 'su root' failed\r\n"
+        },
+        {
+            "parsed": {
+                "host": "mymachine.example.com",
+                "ident": "su",
+                "pid": "-",
+                "message": "'su root' failed",
+                "pri": "34",
+                "time": "2003-10-11T22:14:15.003Z",
+                "msgid": "ID47",
+                "extradata": "-",
+            },
+        },
+        id="parse syslog rfc 5424 without trailing crlf line break in message",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc5424",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
+        {
+            "message": "<34>1 2003-10-11T22:14:15.003Z mymachine.example.com app 1 ID47 - Exception\n\tat Foo.bar(Foo.java:1)"
+        },
+        {
+            "parsed": {
+                "host": "mymachine.example.com",
+                "ident": "app",
+                "pid": "1",
+                "message": "Exception\n\tat Foo.bar(Foo.java:1)",
+                "pri": "34",
+                "time": "2003-10-11T22:14:15.003Z",
+                "msgid": "ID47",
+                "extradata": "-",
+            },
+        },
+        id="parse syslog rfc 5424 with multi-line message",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc5424",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
+        {"message": "<34>1 2003-10-11T22:14:15.003Z mymachine.example.com app main ID47 - Hello"},
+        {
+            "parsed": {
+                "host": "mymachine.example.com",
+                "ident": "app",
+                "pid": "main",
+                "message": "Hello",
+                "pri": "34",
+                "time": "2003-10-11T22:14:15.003Z",
+                "msgid": "ID47",
+                "extradata": "-",
+            },
+        },
+        id="parse syslog rfc 5424 with non-numeric pid",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc5424",
+                "overwrite_target": True,
+            },
+        },
+        {
+            "message": "<34>1 2025-01-03T14:07:15Z mymachine.example.com su 12345 ID47 - 'su root' failed"
+        },
+        {
+            "message": "<34>1 2025-01-03T14:07:15Z mymachine.example.com su 12345 ID47 - 'su root' failed",
+            "parsed": {
+                "host": "mymachine.example.com",
+                "ident": "su",
+                "pid": "12345",
+                "message": "'su root' failed",
+                "pri": "34",
+                "time": "2025-01-03T14:07:15Z",
+                "msgid": "ID47",
+                "extradata": "-",
+            },
+        },
+        id="parse syslog rfc 5424 without fractional seconds",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc5424",
+                "overwrite_target": True,
+            },
+        },
+        {"message": "<34>1 - mymachine.example.com su 12345 ID47 - 'su root' failed"},
+        {
+            "message": "<34>1 - mymachine.example.com su 12345 ID47 - 'su root' failed",
+            "parsed": {
+                "host": "mymachine.example.com",
+                "ident": "su",
+                "pid": "12345",
+                "message": "'su root' failed",
+                "pri": "34",
+                "time": "-",
+                "msgid": "ID47",
+                "extradata": "-",
+            },
+        },
+        id="parse syslog rfc 5424 with unknown timestamp",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc5424",
+                "overwrite_target": True,
+            },
+        },
+        {
+            "message": '<165>1 2003-10-11T22:14:15.003Z mymachine.example.com evntslog - ID47 [exampleSDID@32473 iut="3" eventSource="Application" eventID="1011"][examplePriority@32473 class="high"]'
+        },
+        {
+            "message": '<165>1 2003-10-11T22:14:15.003Z mymachine.example.com evntslog - ID47 [exampleSDID@32473 iut="3" eventSource="Application" eventID="1011"][examplePriority@32473 class="high"]',
+            "parsed": {
+                "host": "mymachine.example.com",
+                "ident": "evntslog",
+                "pid": "-",
+                "message": None,
+                "pri": "165",
+                "time": "2003-10-11T22:14:15.003Z",
+                "msgid": "ID47",
+                "extradata": '[exampleSDID@32473 iut="3" eventSource="Application" eventID="1011"][examplePriority@32473 class="high"]',
+            },
+        },
+        id="parse syslog rfc 5424 with multiple structured data elements and without message",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc5424",
+                "overwrite_target": True,
+            },
+        },
+        {
+            "message": '<165>1 2003-10-11T22:14:15.003Z mymachine.example.com evntslog - ID47 [exampleSDID@32473 path="C:\\\\logs\\\\[1\\] app"] An application event'
+        },
+        {
+            "message": '<165>1 2003-10-11T22:14:15.003Z mymachine.example.com evntslog - ID47 [exampleSDID@32473 path="C:\\\\logs\\\\[1\\] app"] An application event',
+            "parsed": {
+                "host": "mymachine.example.com",
+                "ident": "evntslog",
+                "pid": "-",
+                "message": "An application event",
+                "pri": "165",
+                "time": "2003-10-11T22:14:15.003Z",
+                "msgid": "ID47",
+                "extradata": '[exampleSDID@32473 path="C:\\\\logs\\\\[1\\] app"]',
+            },
+        },
+        id="parse syslog rfc 5424 with escaped characters in structured data",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc5424",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
+        {"message": '<165>1 2003-10-11T22:14:15Z mymachine app - - [x@1 a="say \\"hi\\""] Hello'},
+        {
+            "parsed": {
+                "host": "mymachine",
+                "ident": "app",
+                "pid": "-",
+                "message": "Hello",
+                "pri": "165",
+                "time": "2003-10-11T22:14:15Z",
+                "msgid": "-",
+                "extradata": '[x@1 a="say \\"hi\\""]',
+            },
+        },
+        id="parse syslog rfc 5424 with escaped quote in structured data",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc5424",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
+        {"message": '<165>1 2003-10-11T22:14:15Z mymachine app - - [x@1 a="C:\\new"] Hello'},
+        {
+            "parsed": {
+                "host": "mymachine",
+                "ident": "app",
+                "pid": "-",
+                "message": "Hello",
+                "pri": "165",
+                "time": "2003-10-11T22:14:15Z",
+                "msgid": "-",
+                "extradata": '[x@1 a="C:\\new"]',
+            },
+        },
+        id="parse syslog rfc 5424 with invalid escape in structured data",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc5424",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
+        {"message": '<165>1 2003-10-11T22:14:15Z mymachine app - - [x@1 a="line\\\nbreak"] Hello'},
+        {
+            "parsed": {
+                "host": "mymachine",
+                "ident": "app",
+                "pid": "-",
+                "message": "Hello",
+                "pri": "165",
+                "time": "2003-10-11T22:14:15Z",
+                "msgid": "-",
+                "extradata": '[x@1 a="line\\\nbreak"]',
+            },
+        },
+        id="parse syslog rfc 5424 with escaped line break in structured data",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc5424",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
+        {
+            "message": "<165>1 2003-10-11T22:14:15Z mymachine app - - "
+            '[x@1 Hostname="abc[.\\]example[.\\]io"] Hello'
+        },
+        {
+            "parsed": {
+                "host": "mymachine",
+                "ident": "app",
+                "pid": "-",
+                "message": "Hello",
+                "pri": "165",
+                "time": "2003-10-11T22:14:15Z",
+                "msgid": "-",
+                "extradata": '[x@1 Hostname="abc[.\\]example[.\\]io"]',
+            },
+        },
+        id="parse syslog rfc 5424 with unescaped opening bracket in structured data",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc5424",
+                "overwrite_target": True,
+            },
+        },
+        {
+            "message": "<34>1 2003-10-11T22:14:15.003Z mymachine.example.com su - ID47 - \ufeff'su root' failed for lonvick on /dev/pts/8"
+        },
+        {
+            "message": "<34>1 2003-10-11T22:14:15.003Z mymachine.example.com su - ID47 - \ufeff'su root' failed for lonvick on /dev/pts/8",
+            "parsed": {
+                "host": "mymachine.example.com",
+                "ident": "su",
+                "pid": "-",
+                "message": "'su root' failed for lonvick on /dev/pts/8",
+                "pri": "34",
+                "time": "2003-10-11T22:14:15.003Z",
+                "msgid": "ID47",
+                "extradata": "-",
+            },
+        },
+        id="parse syslog rfc 5424 without bom in message",
     ),
     pytest.param(
         {
@@ -1625,6 +2376,104 @@ failure_test_cases = [
         {"message": "<38> 3 10:15:37 myhost sshd: no month"},
         {"message": "<38> 3 10:15:37 myhost sshd: no month", "tags": ["_decoder_failure"]},
         id="syslog rfc 3164 with incomplete timestamp fails",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc3164",
+            },
+        },
+        {"message": "<38>foo bar baz myhost sshd: Hello"},
+        {"message": "<38>foo bar baz myhost sshd: Hello", "tags": ["_decoder_failure"]},
+        id="syslog rfc 3164 with invalid timestamp fails",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc3164",
+            },
+        },
+        {"message": "<38>Foo 30 10:00:00 myhost sshd: Hello"},
+        {"message": "<38>Foo 30 10:00:00 myhost sshd: Hello", "tags": ["_decoder_failure"]},
+        id="syslog rfc 3164 with invalid month fails",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc3164",
+            },
+        },
+        {"message": "<34>1 2003-10-11T22:14:15.003Z mymachine su - ID47 - Hello"},
+        {
+            "message": "<34>1 2003-10-11T22:14:15.003Z mymachine su - ID47 - Hello",
+            "tags": ["_decoder_failure"],
+        },
+        id="syslog rfc 3164 with rfc 5424 message fails",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc3164",
+            },
+        },
+        {"message": "<1000>Oct 3 10:15:37 myhost sshd: Hello"},
+        {"message": "<1000>Oct 3 10:15:37 myhost sshd: Hello", "tags": ["_decoder_failure"]},
+        id="syslog rfc 3164 with pri of more than 3 digits fails",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc5424",
+            },
+        },
+        {"message": "<1000>1 2025-01-03T14:07:15Z mymachine su 12345 ID47 - Hello"},
+        {
+            "message": "<1000>1 2025-01-03T14:07:15Z mymachine su 12345 ID47 - Hello",
+            "tags": ["_decoder_failure"],
+        },
+        id="syslog rfc 5424 with pri of more than 3 digits fails",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc5424",
+            },
+        },
+        {"message": '<165>1 2003-10-11T22:14:15Z mymachine app - - [x@1 a="a]b"] Hello'},
+        {
+            "message": '<165>1 2003-10-11T22:14:15Z mymachine app - - [x@1 a="a]b"] Hello',
+            "tags": ["_decoder_failure"],
+        },
+        id="syslog rfc 5424 with unescaped closing bracket in structured data fails",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc5424",
+            },
+        },
+        {
+            "message": "<34>1 \u0662\u0660\u0662\u0665-01-03T14:07:15.003Z mymachine su 12345 ID47 - Hello"
+        },
+        {
+            "message": "<34>1 \u0662\u0660\u0662\u0665-01-03T14:07:15.003Z mymachine su 12345 ID47 - Hello",
+            "tags": ["_decoder_failure"],
+        },
+        id="syslog rfc 5424 with non-ascii digits in timestamp fails",
     ),
     pytest.param(
         {

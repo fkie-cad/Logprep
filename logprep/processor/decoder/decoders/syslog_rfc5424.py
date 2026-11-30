@@ -2,25 +2,27 @@
 
 import re
 
-from logprep.processor.decoder.decoders.common import parse_with_regexes
+from logprep.processor.decoder.decoders.common import (
+    RFC3339_TIMESTAMP,
+    parse_with_regexes,
+)
 
-REGEX_ISO8601 = r"\d{4}-[01]\d-[0-3]\dT[0-2]\d:[0-5]\d:[0-5]\d\.\d+([+-][0-2]\d:[0-5]\d|Z)"
+_PRI = r"\<(?P<pri>[0-9]{1,3}+)\>"
+_TIME = rf"(?P<time>{RFC3339_TIMESTAMP}|-)"  # "-" if the timestamp is unknown
+_HOST = r"(?P<host>[^ ]++)"
+_IDENT = r"(?P<ident>[^ ]++)"
+_PID = r"(?P<pid>[^ ]++)"
+_MSGID = r"(?P<msgid>[^ ]++)"
+_SD_ELEMENT = r"\[(?:[^\]\\]|\\(?s:.))*+\]"  # "]" inside param values is escaped as "\]"
+_STRUCTURED_DATA = rf"(?P<extradata>-|(?:{_SD_ELEMENT})++)"
+_MESSAGE = r"(?: \ufeff?(?P<message>(?s:.*)))?"  # BOM only marks UTF-8 encoding
 
+# <PRI>1 TIMESTAMP HOSTNAME APP-NAME PROCID MSGID STRUCTURED-DATA [MSG]
 REGEX_SYSLOG_RFC5424 = (
-    re.compile(
-        r"^\<(?P<pri>[0-9]{1,5})\>"
-        r"1 "  # the version 1-> rfc5424
-        rf"(?P<time>{REGEX_ISO8601}) "
-        r"(?P<host>[^ ]+) "
-        r"(?P<ident>[^ ]+) "
-        r"(?P<pid>[-0-9]+) "
-        r"(?P<msgid>[^ ]+) "
-        r"(?P<extradata>(\[(.*?)\]|-)) "
-        r"(?P<message>.+)$"
-    ),
+    re.compile(rf"^{_PRI}1 {_TIME} {_HOST} {_IDENT} {_PID} {_MSGID} {_STRUCTURED_DATA}{_MESSAGE}$"),
 )
 
 
 def parse_syslog_rfc5424(log_line: str) -> dict[str, str | None]:
     """Parses an RFC 5424 syslog line."""
-    return parse_with_regexes(log_line, REGEX_SYSLOG_RFC5424)
+    return parse_with_regexes(log_line.rstrip("\r\n"), REGEX_SYSLOG_RFC5424)

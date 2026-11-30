@@ -5,6 +5,12 @@ from typing import Generic, Protocol, Sequence, TypeVar, runtime_checkable
 
 from logprep.util.helper import FieldValue
 
+RFC3339_TIMESTAMP = (
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}"  # date
+    r"T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]++)?"  # time with optional fraction
+    r"(?:Z|[+-][0-9]{2}:[0-9]{2})"  # timezone
+)
+
 
 class DecoderError(Exception):
     """Raised if decoding fails"""

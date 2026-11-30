@@ -1,7 +1,8 @@
 ## Upcoming Changes
 ### Breaking
-* decoder: `syslog_rfc3164*` no longer parse `ident` and `pid` from tags without colon
-* decoder: `syslog_rfc3164*` set `ident` to `None` if no tag is present
+* decoder: parse `ident` and `pid` only from tags followed by colon+space, otherwise set to `None` in `syslog_rfc3164*`
+* decoder: reject invalid timestamps and PRI values with more than 3 digits in `syslog_*`
+* decoder: reject unescaped `]` in structured data in `syslog_rfc5424`
 
 ### Features
 * ng: introduce asynchronous getters and resource caching
@@ -9,6 +10,7 @@
 * ng: migrate `requester` HTTP requests to `aiohttp`
 * ng: use asynchronous DNS resolution in `domain_resolver`
 * decoder: add `windows_event_log` source format to parse Windows Event Log XML into flat fields; XML fields can be customized with the `xmlfields` rule option, which is merged into the default fields. This config interface is not stable yet.
+* decoder: support RFC 3339 timestamps, years and a trailing colon in timestamps in `syslog_rfc3164*`
 
 ### Improvements
 * ng: offload GeoIP database initialization to a separate thread
@@ -18,6 +20,7 @@
 * decoder: reject DOCTYPE declarations, entity expansion and excessively nested XML in the `windows_event_log` source format
 * decoder: split the decoders module into one module per source format
 * decoder: document the default Windows Event Log fields and resolve `xmlfields` to a sequence of `XmlFieldSpec`
+* decoder: allow parentheses and non-numeric `pid` in tags in `syslog_rfc3164*`
 * ci: separate workflows and improve workflow triggers
 * ci: exclude dependabot PRs from pushing images to registries
 * ci: make push-mirror warn (not fail) and push affected branch only
@@ -31,8 +34,12 @@
 * ng: remove orphaned getter targets after callback cleanup
 * ng: fix resource cleanup during failed setup and configuration validation
 * selective_extractor: `context.now` now replaces `+00:00` with `Z`
-* decoder: fix `syslog_rfc3164*` truncating messages without tag at the first colon
-* decoder: allow multiple spaces between `syslog_rfc3164*` fields
+* decoder: fix truncation of messages without tag at the first colon in `syslog_rfc3164*`
+* decoder: fix misparsing of extra spaces after PRI or between fields in `syslog_rfc3164*`
+* decoder: fix rejection of timestamps without fraction or `-`, non-numeric `pid` and logs without MSG in `syslog_rfc5424`
+* decoder: fix truncation of structured data at an escaped `]` followed by a space in `syslog_rfc5424`
+* decoder: fix multi-line messages and trailing `\r` in messages in `syslog_*`
+* decoder: fix UTF-8 BOM kept in messages in `syslog_rfc5424`
 
 ## 22.0.0
 ### Breaking
