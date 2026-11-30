@@ -18,6 +18,8 @@
 * ci: separate workflows and improve workflow triggers
 * ci: exclude dependabot PRs from pushing images to registries
 * ci: make push-mirror warn (not fail) and push affected branch only
+* test: improve StringSplitter test cases
+* docs: adapt `testcase-renderer` to new test case structure
 
 ### Bugfix
 * ng: prevent refresh callback failures from interrupting subsequent callbacks
