@@ -8,11 +8,18 @@
 * ng: migrate configuration and rule loading to asynchronous APIs
 * ng: migrate `requester` HTTP requests to `aiohttp`
 * ng: use asynchronous DNS resolution in `domain_resolver`
+* decoder: add `windows_event_log` source format to parse Windows Event Log XML into flat fields; XML fields can be customized with the `xmlfields` rule option, which is merged into the default fields. This config interface is not stable yet.
 
 ### Improvements
 * ng: offload GeoIP database initialization to a separate thread
 * ng: share concurrent getter cache updates across callers
 * ng: refresh independent getter targets concurrently
+* decoder: reject DOCTYPE declarations, entity expansion and excessively nested XML in the `windows_event_log` source format
+* decoder: split the decoders module into one module per source format
+* decoder: document the default Windows Event Log fields and resolve `xmlfields` to a sequence of `XmlFieldSpec`
+* ci: separate workflows and improve workflow triggers
+* ci: exclude dependabot PRs from pushing images to registries
+* ci: make push-mirror warn (not fail) and push affected branch only
 * pre_detector: use faster address parsing in `ip_alerter`
 * pre_detector: split matching IPs with TTL from permanent IPs in `ip_alerter` to improve CIDR matching performance 
 * pre_detector: group CIDR matching by their prefix length in `ip_alerter` to improve matching performance  
@@ -25,6 +32,7 @@
 * ng: prevent duplicate rules during repeated processor setup
 * ng: remove orphaned getter targets after callback cleanup
 * ng: fix resource cleanup during failed setup and configuration validation
+* selective_extractor: `context.now` now replaces `+00:00` with `Z`
 * pre_detector: both matching of compressed and uncompressed IPv6 IPs in `ip_alerter` does now work
 * pre_detector: matching of IPv4-mapped IPv6 IPs in `ip_alerter` does now work
 * pre_detector: failed matching of a single IP does no longer cause networks to automatically not match in `ip_alerter`

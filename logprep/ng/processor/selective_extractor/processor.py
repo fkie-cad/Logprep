@@ -28,7 +28,6 @@ Processor Configuration
 """
 
 import typing
-from datetime import datetime, timezone
 from uuid import uuid4
 
 from logprep.ng.processor.field_manager.processor import FieldManager
@@ -36,6 +35,7 @@ from logprep.ng.processor.selective_extractor.extracted_event import ExtractedEv
 from logprep.ng.processor.selective_extractor.rule import SelectiveExtractorRule
 from logprep.processor.base.exceptions import ProcessingCriticalError
 from logprep.processor.base.rule import Rule
+from logprep.processor.selective_extractor.processor import utc_time_now
 from logprep.util.field_template import (
     FieldTemplateEvaluationError,
     FieldTemplateLookupError,
@@ -76,7 +76,7 @@ class SelectiveExtractor(FieldManager):
                     SOURCE_EVENT_CONTEXT: event,
                     "context": LazyContext(
                         {
-                            "now": lambda: datetime.now(timezone.utc).isoformat(),
+                            "now": utc_time_now,
                             "id": lambda: str(uuid4()),
                         }
                     ),
