@@ -45,6 +45,10 @@ from logprep.util.field_template_helpers import (
 )
 
 
+def utc_time_now() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
 class SelectiveExtractor(FieldManager):
     """Emit selected or templated event data to each matching rule's outputs."""
 
@@ -67,7 +71,7 @@ class SelectiveExtractor(FieldManager):
                     SOURCE_EVENT_CONTEXT: event,
                     "context": LazyContext(
                         {
-                            "now": lambda: datetime.now(timezone.utc).isoformat(),
+                            "now": utc_time_now,
                             "id": lambda: str(uuid4()),
                         }
                     ),
