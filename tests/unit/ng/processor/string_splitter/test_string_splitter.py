@@ -11,7 +11,6 @@ from copy import deepcopy
 import pytest
 
 from logprep.ng.abc.event import InputMeta, LogEvent
-from logprep.ng.abc.processor import Processor
 from logprep.ng.processor.string_splitter.processor import StringSplitter
 from tests.conftest import ProcessorFailureTestCase, ProcessorTestCase
 from tests.unit.ng.processor.base import BaseProcessorTestCase
@@ -42,7 +41,6 @@ class TestStringSplitter(BaseProcessorTestCase[StringSplitter]):
         event = LogEvent(case.event, original=b"", input_meta=InputMeta())
 
         async with self.create_and_setup_processor(config_patch=config) as processor:
-            assert isinstance(processor, Processor)
             await processor.process(event)
 
         assert event.data["result"] == case.expected
@@ -59,7 +57,6 @@ class TestStringSplitter(BaseProcessorTestCase[StringSplitter]):
         event = LogEvent(case.event, original=b"", input_meta=InputMeta())
 
         async with self.create_and_setup_processor(config_patch=config) as processor:
-            assert isinstance(processor, Processor)
             result = await processor.process(event)
 
         assert len(result.warnings) == 1
