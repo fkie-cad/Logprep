@@ -245,6 +245,51 @@ example_test_cases = [
                 "delete_source_fields": True,
             },
         },
+        {"message": "<38>Oct 3 10:15:37 myhost su[1] hello"},
+        {
+            "parsed": {
+                "host": "myhost",
+                "ident": None,
+                "message": "su[1] hello",
+                "pid": None,
+                "pri": "38",
+                "time": "Oct 3 10:15:37",
+            }
+        },
+        id="parse syslog rfc 3164 with tag without colon",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc3164_local",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
+        {"message": "<34>Oct 3 10:15:32 su[1] hello"},
+        {
+            "parsed": {
+                "ident": None,
+                "message": "su[1] hello",
+                "pid": None,
+                "pri": "34",
+                "time": "Oct 3 10:15:32",
+            }
+        },
+        id="parse syslog rfc 3164 local with tag without colon",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc3164",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
         {"message": "<38>Oct 3 10:15:37 myhost sshd: Accepted from 1.2.3.4:22"},
         {
             "parsed": {

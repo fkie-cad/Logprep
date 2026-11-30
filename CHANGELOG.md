@@ -1,6 +1,6 @@
 ## Upcoming Changes
 ### Breaking
-* decoder: `syslog_rfc3164*` only parse `ident` and `pid` if the tag ends with a colon
+* decoder: `syslog_rfc3164*` no longer parse `ident` and `pid` from tags without colon
 * decoder: `syslog_rfc3164*` set `ident` to `None` if no tag is present
 
 ### Features
