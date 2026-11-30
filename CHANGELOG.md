@@ -17,6 +17,7 @@
 * pre_detector: split matching IPs with TTL from permanent IPs in `ip_alerter` to improve CIDR matching performance 
 * pre_detector: group CIDR matching by their prefix length in `ip_alerter` to improve matching performance  
 * pre_detector: do not parse IPs in `ip_alerter` if no networks to match exist
+* getter: Change return type of `get_yaml` to `FieldValue`
 
 ### Bugfix
 * ng: prevent refresh callback failures from interrupting subsequent callbacks
