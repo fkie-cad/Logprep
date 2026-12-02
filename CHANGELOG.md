@@ -9,7 +9,7 @@
 * ng: migrate configuration and rule loading to asynchronous APIs
 * ng: migrate `requester` HTTP requests to `aiohttp`
 * ng: use asynchronous DNS resolution in `domain_resolver`
-* decoder: add `windows_event_log` source format to parse Windows Event Log XML into flat fields; XML fields can be customized with the `xmlfields` rule option, which is merged into the default fields. This config interface is not stable yet.
+* decoder: add `windows_event_log` format to parse windows event log XML into flat fields, customizable through unstable `xmlfields`
 * decoder: support RFC 3339 timestamps, years and a trailing colon in timestamps in `syslog_rfc3164*`
 
 ### Improvements
