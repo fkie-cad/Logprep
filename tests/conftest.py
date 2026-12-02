@@ -278,7 +278,7 @@ def to_pytest_params(
 @pytest.fixture
 async def provision_context(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pytestconfig: pytest.Config
-) -> AsyncGenerator[Callable[[Any], None], None]:
+) -> AsyncGenerator[Callable[..., None], None]:
     """Provision file and HTTP mocks for sync requests and async aiohttp clients."""
     project_root = pytestconfig.rootpath
 
@@ -307,10 +307,14 @@ async def provision_context(
         mocked_aiohttp = await stack.enter_async_context(aiointercept(mock_external_urls=True))
 
         def _apply_provision_element(item: Any) -> bool:
+            if item is None:
+                return False
+
             has_files = False
+
             if isinstance(item, list):
-                for item in item:
-                    return _apply_provision_element(item)
+                for element in item:
+                    has_files |= _apply_provision_element(element)
 
             elif isinstance(item, Endpoint):
                 response_queue = deque(req for req, _ in item.get_requests())
@@ -332,6 +336,7 @@ async def provision_context(
                     )
 
             elif isinstance(item, File):
+                has_files = True
                 file_path = tmp_path / item.path.removeprefix("file://")
                 file_path.parent.mkdir(parents=True, exist_ok=True)
 

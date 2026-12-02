@@ -559,7 +559,7 @@ class TestSelectiveExtractor(BaseProcessorTestCase):
     @pytest.mark.parametrize("case", to_pytest_params(test_cases))
     def test_testcases(self, case: ProcessorTestCase, provision_context):
         rule, event, expected = case.rule, case.event, case.expected
-        provision_context(case.context if case.context is not None else {})
+        provision_context(case.context)
 
         config = deepcopy(self.CONFIG)
         config["rules"] = [case.rule]
