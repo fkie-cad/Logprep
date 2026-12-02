@@ -24,7 +24,7 @@ from logprep.util.credentials import (
     OAuth2TokenCredentials,
 )
 from logprep.util.defaults import ENV_NAME_LOGPREP_CREDENTIALS_FILE
-from tests.conftest import mock_env
+from tests.utils import mock_env
 
 
 class TestBasicAuthCredentials:

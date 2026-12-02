@@ -18,8 +18,9 @@ from logprep.processor.base.exceptions import FieldExistsWarning
 from logprep.processor.generic_resolver.processor import GenericResolver
 from logprep.util.defaults import ENV_NAME_LOGPREP_GETTER_CONFIG
 from logprep.util.getter import HttpGetter
-from tests.conftest import FIELD_VALUE_TEST_CASES, mock_env, normalize_test_cases
+from tests.conftest import FIELD_VALUE_TEST_CASES, normalize_test_cases
 from tests.unit.processor.base import BaseProcessorTestCase
+from tests.utils import mock_env
 
 EXAMPLE_URL = "http://localhost/resolve-mapping"
 

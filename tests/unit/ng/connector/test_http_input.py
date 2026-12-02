@@ -27,8 +27,8 @@ from logprep.ng.connector.http.input import HttpInput
 from logprep.ng.util.workflow.worker import SizeLimitedQueue
 from logprep.util.defaults import ENV_NAME_LOGPREP_CREDENTIALS_FILE
 from logprep.util.helper import FieldValue, reduce_field_value
-from tests.conftest import mock_env
 from tests.unit.ng.connector.base import BaseInputTestCase
+from tests.utils import mock_env
 
 
 @pytest.fixture(name="credentials_file_path")

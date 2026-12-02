@@ -26,12 +26,12 @@ from logprep.util.configuration import (
 )
 from logprep.util.defaults import ENV_NAME_LOGPREP_CREDENTIALS_FILE
 from logprep.util.getter import FileGetter, GetterNotFoundError
-from tests.conftest import mock_env
 from tests.testdata.metadata import (
     path_to_config,
     path_to_invalid_config,
     path_to_only_output_config,
 )
+from tests.utils import mock_env
 
 in_ci = os.environ.get("GITHUB_ACTIONS") == "true"
 

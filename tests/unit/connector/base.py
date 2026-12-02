@@ -18,8 +18,8 @@ from logprep.abc.output import Output
 from logprep.factory import Factory
 from logprep.util.helper import get_dotted_field_value
 from logprep.util.time import TimeParser
-from tests.conftest import mock_env
 from tests.unit.component.base import BaseComponentTestCase
+from tests.utils import mock_env
 
 
 class BaseConnectorTestCase(BaseComponentTestCase):
