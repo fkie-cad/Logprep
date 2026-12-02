@@ -265,6 +265,7 @@ class ProcessorTestCase:
 @define(kw_only=True, slots=True, frozen=True)
 class ProcessorFailureTestCase(ProcessorTestCase):
     error_message: str
+    expected_error: type[Exception] | None = None
 
 
 def to_pytest_params(
