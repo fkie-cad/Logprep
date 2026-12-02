@@ -12,6 +12,7 @@
 * ng: offload GeoIP database initialization to a separate thread
 * ng: share concurrent getter cache updates across callers
 * ng: refresh independent getter targets concurrently
+* util: add default function and missing-value handling to field template
 * decoder: reject DOCTYPE declarations, entity expansion and excessively nested XML in the `windows_event_log` source format
 * decoder: split the decoders module into one module per source format
 * decoder: document the default Windows Event Log fields and resolve `xmlfields` to a sequence of `XmlFieldSpec`
