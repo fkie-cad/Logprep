@@ -8,7 +8,7 @@ from copy import deepcopy
 import pytest
 
 from logprep.abc.processor import Processor
-from tests.conftest import ProcessorFailureTestCase, ProcessorTestCase
+from tests.conftest import ProcessorFailureTestCase, ProcessorTestCase, to_pytest_params
 from tests.unit.processor.base import BaseProcessorTestCase
 
 example_test_cases = [
@@ -296,7 +296,7 @@ class TestStringSplitter(BaseProcessorTestCase):
         "rules": ["tests/testdata/unit/string_splitter/rules"],
     }
 
-    @pytest.mark.parametrize("case", [c.case_to_param() for c in test_cases])
+    @pytest.mark.parametrize("case", to_pytest_params(test_cases))
     def test_testcases(self, case: ProcessorTestCase, provision_context):
         if case.context is not None:
             provision_context(case.context)
@@ -311,7 +311,7 @@ class TestStringSplitter(BaseProcessorTestCase):
         assert result.event is not None
         assert result.event["result"] == case.expected
 
-    @pytest.mark.parametrize("case", [c.case_to_param() for c in failure_test_cases])
+    @pytest.mark.parametrize("case", to_pytest_params(failure_test_cases))
     def test_testcases_failure_handling(self, case: ProcessorFailureTestCase, provision_context):
         if case.context is not None:
             provision_context(case.context)
