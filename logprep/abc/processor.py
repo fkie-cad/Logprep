@@ -232,6 +232,7 @@ class Processor(Component):
             if data_error is not None:
                 self._handle_warning_error(event=event, rule=rule, error=data_error)
                 return
+            # nested try as _apply_rules might throw ProcessingCriticalError
             try:
                 self._apply_rules(event, rule)
             except ProcessingWarning as error:
