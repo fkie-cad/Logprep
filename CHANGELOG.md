@@ -6,12 +6,19 @@
 * ng: migrate configuration and rule loading to asynchronous APIs
 * ng: migrate `requester` HTTP requests to `aiohttp`
 * ng: use asynchronous DNS resolution in `domain_resolver`
+* decoder: add `windows_event_log` source format to parse Windows Event Log XML into flat fields; XML fields can be customized with the `xmlfields` rule option, which is merged into the default fields. This config interface is not stable yet.
 
 ### Improvements
 * ng: offload GeoIP database initialization to a separate thread
 * ng: share concurrent getter cache updates across callers
 * ng: refresh independent getter targets concurrently
 * util: add default function and missing-value handling to field template
+* decoder: reject DOCTYPE declarations, entity expansion and excessively nested XML in the `windows_event_log` source format
+* decoder: split the decoders module into one module per source format
+* decoder: document the default Windows Event Log fields and resolve `xmlfields` to a sequence of `XmlFieldSpec`
+* ci: separate workflows and improve workflow triggers
+* ci: exclude dependabot PRs from pushing images to registries
+* ci: make push-mirror warn (not fail) and push affected branch only
 
 ### Bugfix
 * ng: prevent refresh callback failures from interrupting subsequent callbacks
@@ -19,6 +26,7 @@
 * ng: prevent duplicate rules during repeated processor setup
 * ng: remove orphaned getter targets after callback cleanup
 * ng: fix resource cleanup during failed setup and configuration validation
+* selective_extractor: `context.now` now replaces `+00:00` with `Z`
 
 ## 22.0.0
 ### Breaking

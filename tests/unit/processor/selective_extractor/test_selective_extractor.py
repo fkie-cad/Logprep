@@ -571,12 +571,12 @@ class TestSelectiveExtractor(BaseProcessorTestCase):
                 {"now": "${context.now}", "same_now": "${context.now}"},
                 [
                     {
-                        "now": "2026-11-03T12:00:00+00:00",
-                        "same_now": "2026-11-03T12:00:00+00:00",
+                        "now": "2026-11-03T12:00:00Z",
+                        "same_now": "2026-11-03T12:00:00Z",
                     },
                     {
-                        "now": "2026-11-03T12:00:01+00:00",
-                        "same_now": "2026-11-03T12:00:01+00:00",
+                        "now": "2026-11-03T12:00:01Z",
+                        "same_now": "2026-11-03T12:00:01Z",
                     },
                 ],
                 (2, 0),
@@ -610,7 +610,7 @@ class TestSelectiveExtractor(BaseProcessorTestCase):
                     {
                         "audit": {
                             "generated_id": "00000000-0000-4000-8000-000000000001",
-                            "created_at": "2026-11-03T12:00:00+00:00",
+                            "created_at": "2026-11-03T12:00:00Z",
                             "value": 1,
                             "source_id": "source-id",
                         }
@@ -618,7 +618,7 @@ class TestSelectiveExtractor(BaseProcessorTestCase):
                     {
                         "audit": {
                             "generated_id": "00000000-0000-4000-8000-000000000002",
-                            "created_at": "2026-11-03T12:00:01+00:00",
+                            "created_at": "2026-11-03T12:00:01Z",
                             "value": 2,
                             "source_id": "source-id",
                         }
