@@ -321,6 +321,7 @@ def pytest_runtest_call(item):
     def _apply_rules_wrapper(event, rule):
         event_copies = [deepcopy(event) for _ in range(1000)]
         meassures_ns = []
+        result_copy = deepcopy(test_self.object.result)
         gc.disable()
         try:
             for event_copy in event_copies:
@@ -333,6 +334,7 @@ def pytest_runtest_call(item):
         Benchmark.add_result(processor, test_id, "legacy", meassures_ns)
 
         # original rule needs to be modified in place
+        test_self.object.result = result_copy
         original_apply_rules(event, rule)
 
     async def _apply_rules_wrapper_async(event, rule):
