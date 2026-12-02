@@ -16,7 +16,12 @@ from logprep.processor.selective_extractor.processor import SelectiveExtractor
 from logprep.processor.selective_extractor.rule import SelectiveExtractorRule
 from logprep.util.field_template import FieldTemplateFunctionError
 from logprep.util.helper import FieldValue
-from tests.conftest import ProcessorFailureTestCase, ProcessorTestCase, to_pytest_params
+from tests.conftest import (
+    File,
+    ProcessorFailureTestCase,
+    ProcessorTestCase,
+    to_pytest_params,
+)
 from tests.unit.processor.base import BaseProcessorTestCase
 
 example_test_cases = [
@@ -485,10 +490,15 @@ test_cases = [
                 if ignore_missing_fields
                 else {}
             ),
-            context=list(
-                {selection["extract_from_file"]: {"source": selection["extract_from_file"]}}
+            context=(
+                [
+                    File(
+                        path=selection["extract_from_file"],
+                        source_path=selection["extract_from_file"],
+                    )
+                ]
                 if "extract_from_file" in selection
-                else {}
+                else None
             ),
             id=f"missing {name} causes {'warning' if ignore_missing_fields else 'critical error'}",
         )
