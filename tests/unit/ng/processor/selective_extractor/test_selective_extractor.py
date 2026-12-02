@@ -30,15 +30,9 @@ class TestSelectiveExtractor(BaseProcessorTestCase[SelectiveExtractor]):
         "rules": ["tests/testdata/unit/selective_extractor/rules"],
     }
 
-    @pytest.mark.parametrize("case", to_pytest_params([*test_cases, *failure_test_cases]))
+    @pytest.mark.parametrize("case", to_pytest_params(test_cases))
     async def test_testcases(self, case: ProcessorTestCase, provision_context):
         rule, expected = case.rule, case.expected
-        expected_error = None
-        message = None
-        if isinstance(case, ProcessorFailureTestCase):
-            expected_error = case.expected_error
-            message = case.error_message
-
         provision_context(case.context if case.context is not None else {})
 
         original_data = deepcopy(case.event)
@@ -56,18 +50,6 @@ class TestSelectiveExtractor(BaseProcessorTestCase[SelectiveExtractor]):
             assert all(isinstance(extra, ExtractedEvent) for extra in event.extra_data)
             assert event.extra_data == expected_events
             assert event.data == expected
-            return
-        if expected_error is ProcessingCriticalError:
-            assert event.data == original_data
-            assert event.extra_data == []
-            assert event.warnings == []
-            assert len(event.errors) == 1
-            error = event.errors[0]
-            assert isinstance(error, ProcessingCriticalError)
-            assert message is not None
-            assert message in str(error)
-            assert isinstance(error.__cause__, FieldTemplateFunctionError)
-            assert isinstance(error.__cause__.__cause__, (ValueError, TypeError))
             return
         if expected == {} and rule["selective_extractor"].get("ignore_missing_fields") is False:
             assert event.data == original_data
@@ -96,6 +78,37 @@ class TestSelectiveExtractor(BaseProcessorTestCase[SelectiveExtractor]):
             assert event.warnings == []
         else:
             assert event.data == expected
+
+    @pytest.mark.parametrize("case", to_pytest_params(failure_test_cases))
+    async def test_template_failures(self, case: ProcessorFailureTestCase):
+        expected_error = case.expected_error
+        assert expected_error is not None
+
+        original_data = deepcopy(case.event)
+        event = LogEvent(case.event, original=b"", input_meta=InputMeta())
+
+        async with self.create_and_setup_processor(
+            config_patch={"rules": [case.rule]}
+        ) as processor:
+            await processor.process(event)
+
+        if expected_error is ProcessingCriticalError:
+            assert event.data == original_data
+            assert event.extra_data == []
+            assert event.warnings == []
+            assert len(event.errors) == 1
+            error = event.errors[0]
+            assert isinstance(error, ProcessingCriticalError)
+            assert case.error_message in str(error)
+            assert isinstance(error.__cause__, FieldTemplateFunctionError)
+            assert isinstance(error.__cause__.__cause__, (ValueError, TypeError))
+            return
+        assert expected_error is ProcessingWarning
+        assert event.data == case.expected
+        assert event.extra_data == []
+        assert event.errors == []
+        assert len(event.warnings) == 1
+        assert isinstance(event.warnings[0], ProcessingWarning)
 
     async def test_selective_extractor_does_not_change_orig_doc(self):
         document = {"user": "test_user", "other": "field"}
