@@ -14,9 +14,14 @@ from logprep.util.field_template import FieldTemplateFunctionError
 from tests.conftest import ProcessorFailureTestCase, ProcessorTestCase, to_pytest_params
 from tests.unit.ng.processor.base import BaseProcessorTestCase
 from tests.unit.processor.selective_extractor.test_selective_extractor import (
-    failure_test_cases,
-    test_cases,
+    failure_test_cases as non_ng_failure_test_cases,
 )
+from tests.unit.processor.selective_extractor.test_selective_extractor import (
+    test_cases as non_ng_test_cases,
+)
+
+test_cases = deepcopy(non_ng_test_cases)
+failure_test_cases = deepcopy(non_ng_failure_test_cases)
 
 
 class TestSelectiveExtractor(BaseProcessorTestCase[SelectiveExtractor]):
