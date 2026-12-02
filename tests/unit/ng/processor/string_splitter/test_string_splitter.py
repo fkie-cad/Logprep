@@ -15,14 +15,14 @@ from logprep.ng.processor.string_splitter.processor import StringSplitter
 from tests.conftest import ProcessorFailureTestCase, ProcessorTestCase
 from tests.unit.ng.processor.base import BaseProcessorTestCase
 from tests.unit.processor.string_splitter.test_string_splitter import (
-    parametrized_failure_test_cases as non_ng_failure_test_cases,
+    failure_test_cases as non_ng_failure_test_cases,
 )
 from tests.unit.processor.string_splitter.test_string_splitter import (
-    parametrized_test_cases as non_ng_test_cases,
+    test_cases as non_ng_test_cases,
 )
 
-parametrized_test_cases = deepcopy(non_ng_test_cases)
-parametrized_failure_test_cases = deepcopy(non_ng_failure_test_cases)
+test_cases = deepcopy(non_ng_test_cases)
+failure_test_cases = deepcopy(non_ng_failure_test_cases)
 
 
 class TestStringSplitter(BaseProcessorTestCase[StringSplitter]):
@@ -31,7 +31,7 @@ class TestStringSplitter(BaseProcessorTestCase[StringSplitter]):
         "rules": ["tests/testdata/unit/string_splitter/rules"],
     }
 
-    @pytest.mark.parametrize("case", parametrized_test_cases)
+    @pytest.mark.parametrize("case", test_cases)
     async def test_testcases(self, case: ProcessorTestCase, provision_context):
         if case.context is not None:
             provision_context(case.context)
@@ -45,7 +45,7 @@ class TestStringSplitter(BaseProcessorTestCase[StringSplitter]):
 
         assert event.data["result"] == case.expected
 
-    @pytest.mark.parametrize("case", parametrized_failure_test_cases)
+    @pytest.mark.parametrize("case", failure_test_cases)
     async def test_testcases_failure_handling(
         self, case: ProcessorFailureTestCase, provision_context
     ):
