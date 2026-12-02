@@ -1461,7 +1461,7 @@ def _keyword_only_after_variadic(*rest, b=None):
             _positional_only_with_kwargs,
             {"a"},
             "${f(a=1)}",
-            (FieldTemplateConfigError, "'a' parameter is positional only"),
+            (FieldTemplateConfigError, "Invalid arguments.*positional.only"),
             id="positional_only_passed_as_keyword",
         ),
         pytest.param(
