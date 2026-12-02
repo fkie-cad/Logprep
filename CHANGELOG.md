@@ -18,7 +18,7 @@
 * ci: separate workflows and improve workflow triggers
 * ci: exclude dependabot PRs from pushing images to registries
 * ci: make push-mirror warn (not fail) and push affected branch only
-* fix handling of present non-string elements in an event tag-list
+* processor: fix handling of present non-string elements in an event tag-list
 
 ### Bugfix
 * ng: prevent refresh callback failures from interrupting subsequent callbacks
