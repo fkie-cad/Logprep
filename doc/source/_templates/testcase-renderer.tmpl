@@ -36,39 +36,23 @@
    {{ events(before, after) | indent(width=3) }}
 {% endmacro %}
 
-{% macro case_id(item) -%}
-    {%- if item.id is defined -%}
-        {{ item.id }}
-    {%- else -%}
-        {{ item[0] }}
-    {%- endif -%}
-{%- endmacro %}
-
 {% macro case_from_item(item, is_open) %}
-    {% set test_id = case_id(item) %}
+    {% set test_id = item.id if item.id is defined else item[0] %}
 
-    {# Variant 1: ProcessorTestCase(...) #}
     {% if item.rule is defined %}
-        {% set rule = item.rule %}
-        {% set event = item.event %}
-        {% set expected = item.expected %}
+        {# ProcessorTestCase(...) #}
+        {% set rule, event, expected = item.rule, item.event, item.expected %}
         {% set context = item.context | default(none) %}
-
-    {# Variant 2: pytest.param(rule, event, expected, [context], id=id) #}
-    {% elif item.values is defined %}
-        {% set rule = item.values[0] %}
-        {% set event = item.values[1] %}
-        {% set expected = item.values[2] %}
-        {% set context = item.values[3] if (
-            item.values | length > 3 and item.values[3] is mapping
-        ) else none %}
-
-    {# Variant 3: (id, rule, event, expected) #}
     {% else %}
-        {% set rule = item[1] %}
-        {% set event = item[2] %}
-        {% set expected = item[3] %}
-        {% set context = none %}
+        {# pytest.param(rule, event, expected, [context], id=id) #}
+        {# (id, rule, event, expected) #}
+        {% set values = item.values if item.values is defined else item[1:] %}
+        {% set rule, event, expected = values[:3] %}
+        {% set context = values[3] if (
+            item.values is defined and
+            values | length > 3 and
+            values[3] is mapping
+        ) else none %}
     {% endif %}
 
     {{- render_case(
@@ -82,32 +66,29 @@
     ) }}
 {% endmacro %}
 
-{# Resolve primary and additional examples #}
 {% set test_cases = data.test_cases | default([]) %}
 {% set primary = data.example_test_cases | default(test_cases) %}
-{% set ns = namespace(primary_ids=[], extra=[]) %}
+{% set primary_ids = [] %}
+{% set extra = [] %}
 
 {% for item in primary %}
-    {% set ns.primary_ids = ns.primary_ids + [case_id(item)] %}
+    {% set test_id = item.id if item.id is defined else item[0] %}
+    {% set _ = primary_ids.append(test_id) %}
+    {{- case_from_item(item, false) }}
 {% endfor %}
 
 {% for item in test_cases %}
-    {% if case_id(item) not in ns.primary_ids %}
-        {% set ns.extra = ns.extra + [item] %}
+    {% set test_id = item.id if item.id is defined else item[0] %}
+    {% if test_id not in primary_ids %}
+        {% set _ = extra.append(item) %}
     {% endif %}
 {% endfor %}
 
-{# --- actual template --- #}
-
-{% for item in primary %}
-   {{- case_from_item(item, false) }}
-{% endfor %}
-
-{% if ns.extra %}
+{% if extra %}
 .. dropdown:: Additional examples
    :icon: list-unordered
 
-   {% for item in ns.extra %}
+   {% for item in extra %}
       {{- case_from_item(item, false) | indent(width=3) }}
    {% endfor %}
 {% endif %}
