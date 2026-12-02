@@ -36,11 +36,11 @@ class TestStringSplitter(BaseProcessorTestCase[StringSplitter]):
         if case.context is not None:
             provision_context(case.context)
 
-        config = deepcopy(self.CONFIG)
-        config["rules"] = [case.rule]
         event = LogEvent(case.event, original=b"", input_meta=InputMeta())
 
-        async with self.create_and_setup_processor(config_patch=config) as processor:
+        async with self.create_and_setup_processor(
+            config_patch={"rules": [case.rule]}
+        ) as processor:
             await processor.process(event)
 
         assert event.data["result"] == case.expected
@@ -52,11 +52,11 @@ class TestStringSplitter(BaseProcessorTestCase[StringSplitter]):
         if case.context is not None:
             provision_context(case.context)
 
-        config = deepcopy(self.CONFIG)
-        config["rules"] = [case.rule]
         event = LogEvent(case.event, original=b"", input_meta=InputMeta())
 
-        async with self.create_and_setup_processor(config_patch=config) as processor:
+        async with self.create_and_setup_processor(
+            config_patch={"rules": [case.rule]}
+        ) as processor:
             result = await processor.process(event)
 
         assert len(result.warnings) == 1
