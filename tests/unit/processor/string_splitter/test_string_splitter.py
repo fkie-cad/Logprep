@@ -289,9 +289,6 @@ failure_test_cases = [
     ),
 ]
 
-test_cases = [c.case_to_param() for c in test_cases]
-failure_test_cases = [c.case_to_param() for c in failure_test_cases]
-
 
 class TestStringSplitter(BaseProcessorTestCase):
     CONFIG: dict = {
@@ -299,7 +296,7 @@ class TestStringSplitter(BaseProcessorTestCase):
         "rules": ["tests/testdata/unit/string_splitter/rules"],
     }
 
-    @pytest.mark.parametrize("case", test_cases)
+    @pytest.mark.parametrize("case", [c.case_to_param() for c in test_cases])
     def test_testcases(self, case: ProcessorTestCase, provision_context):
         if case.context is not None:
             provision_context(case.context)
@@ -314,7 +311,7 @@ class TestStringSplitter(BaseProcessorTestCase):
         assert result.event is not None
         assert result.event["result"] == case.expected
 
-    @pytest.mark.parametrize(["case"], failure_test_cases)
+    @pytest.mark.parametrize("case", [c.case_to_param() for c in failure_test_cases])
     def test_testcases_failure_handling(self, case: ProcessorFailureTestCase, provision_context):
         if case.context is not None:
             provision_context(case.context)

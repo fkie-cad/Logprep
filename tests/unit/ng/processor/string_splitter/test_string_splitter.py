@@ -31,7 +31,7 @@ class TestStringSplitter(BaseProcessorTestCase[StringSplitter]):
         "rules": ["tests/testdata/unit/string_splitter/rules"],
     }
 
-    @pytest.mark.parametrize("case", test_cases)
+    @pytest.mark.parametrize("case", [c.case_to_param() for c in test_cases])
     async def test_testcases(self, case: ProcessorTestCase, provision_context):
         if case.context is not None:
             provision_context(case.context)
@@ -45,7 +45,7 @@ class TestStringSplitter(BaseProcessorTestCase[StringSplitter]):
 
         assert event.data["result"] == case.expected
 
-    @pytest.mark.parametrize("case", failure_test_cases)
+    @pytest.mark.parametrize("case", [c.case_to_param() for c in failure_test_cases])
     async def test_testcases_failure_handling(
         self, case: ProcessorFailureTestCase, provision_context
     ):
