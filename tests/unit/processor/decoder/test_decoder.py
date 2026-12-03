@@ -371,7 +371,30 @@ example_test_cases = [
                 "time": "Oct 3 10:15:37",
             }
         },
-        id="parse syslog rfc 3164 with colon at message start",
+        id="parse syslog rfc 3164 with ipv6 address at message start",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc3164",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
+        {"message": "<38>Oct 3 10:15:37 2001:db8::1 sshd[42]: Accepted"},
+        {
+            "parsed": {
+                "host": "2001:db8::1",
+                "ident": "sshd",
+                "message": "Accepted",
+                "pid": "42",
+                "pri": "38",
+                "time": "Oct 3 10:15:37",
+            }
+        },
+        id="parse syslog rfc 3164 with ipv6 host",
     ),
     pytest.param(
         {
@@ -670,6 +693,37 @@ example_test_cases = [
             }
         },
         id="parse syslog rfc 3164 local with colon after timestamp",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc3164_local",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
+        {
+            "message": "<38>Mar 7 11:56:36 "
+            "<130>1 2025-03-07T18:56:36.038608+00:00 mycompany-com ThinkstCanary 656892 "
+            'newincident [BasicIncidentDetails@51136 eventid="23003"]'
+            '[AdditionalIncidentDetails@51136 Settings="rand199"] '
+            "The flock Default Flock settings were changed by 2.2.2.2"
+        },
+        {
+            "parsed": {
+                "ident": None,
+                "message": "<130>1 2025-03-07T18:56:36.038608+00:00 mycompany-com ThinkstCanary "
+                '656892 newincident [BasicIncidentDetails@51136 eventid="23003"]'
+                '[AdditionalIncidentDetails@51136 Settings="rand199"] '
+                "The flock Default Flock settings were changed by 2.2.2.2",
+                "pid": None,
+                "pri": "38",
+                "time": "Mar 7 11:56:36",
+            }
+        },
+        id="parse syslog rfc 3164 local with nested rfc 5424",
     ),
     pytest.param(
         {
@@ -1214,6 +1268,31 @@ example_test_cases = [
             },
         },
         id="parse syslog rfc 5424 with unescaped opening bracket in structured data",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "decoder": {
+                "mapping": {"message": "parsed"},
+                "source_format": "syslog_rfc5424",
+                "overwrite_target": True,
+                "delete_source_fields": True,
+            },
+        },
+        {"message": '<165>1 2003-10-11T22:14:15Z mymachine app - - [x@1 a="a] b"] Hello'},
+        {
+            "parsed": {
+                "host": "mymachine",
+                "ident": "app",
+                "pid": "-",
+                "message": 'b"] Hello',
+                "pri": "165",
+                "time": "2003-10-11T22:14:15Z",
+                "msgid": "-",
+                "extradata": '[x@1 a="a]',
+            },
+        },
+        id="parse syslog rfc 5424 with unescaped closing bracket and space misparses",
     ),
     pytest.param(
         {

@@ -13,8 +13,8 @@ _HOST = r"(?P<host>[^ ]++)"
 _IDENT = r"(?P<ident>[^ ]++)"
 _PID = r"(?P<pid>[^ ]++)"
 _MSGID = r"(?P<msgid>[^ ]++)"
-_SD_ELEMENT = r"\[(?:[^\]\\]|\\(?s:.))*+\]"  # "]" inside param values is escaped as "\]"
-_STRUCTURED_DATA = rf"(?P<extradata>-|(?:{_SD_ELEMENT})++)"
+_STRUCTURED_DATA_BLOCK = r"\[(?:[^\]\\]|\\(?s:.))*+\]"  # "]" inside param values is escaped as "\]"
+_STRUCTURED_DATA = rf"(?P<extradata>-|(?:{_STRUCTURED_DATA_BLOCK})++)"
 _MESSAGE = r"(?: \ufeff?(?P<message>(?s:.*)))?"  # BOM only marks UTF-8 encoding
 
 # <PRI>1 TIMESTAMP HOSTNAME APP-NAME PROCID MSGID STRUCTURED-DATA [MSG]

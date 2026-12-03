@@ -2,7 +2,7 @@
 ### Breaking
 * decoder: parse `ident` and `pid` only from tags followed by colon+space, otherwise set to `None` in `syslog_rfc3164*`
 * decoder: reject invalid timestamps and PRI values with more than 3 digits in `syslog_*`
-* decoder: reject unescaped `]` in structured data in `syslog_rfc5424`
+* decoder: end structured data at the first unescaped `]` in `syslog_rfc5424`
 
 ### Features
 * ng: introduce asynchronous getters and resource caching
