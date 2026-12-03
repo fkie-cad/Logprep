@@ -29,7 +29,7 @@ def _custom_regex_mapping_file() -> File:
     )
 
 
-test_cases: list[ProcessorTestCase] = [
+example_test_cases: list[ProcessorTestCase] = [
     ProcessorTestCase(
         id="simple pseudonymization",
         rule={
@@ -38,22 +38,6 @@ test_cases: list[ProcessorTestCase] = [
             "description": "description content irrelevant for these tests",
         },
         event={"event_id": 1234, "something": "something"},
-        expected={
-            "event_id": 1234,
-            "something": "<pseudonym:8d7e9ea64b00d7df5dd7d4e1c9dde8a0b70815eea27bddb67738502f4ea0d2ee>",
-        },
-    ),
-    ProcessorTestCase(
-        id="pseudonymization_of_field_does_not_happen_if_already_pseudonymized",
-        rule={
-            "filter": "event_id: 1234",
-            "pseudonymizer": {"mapping": {"something": "RE_WHOLE_FIELD"}},
-            "description": "description content irrelevant for these tests",
-        },
-        event={
-            "event_id": 1234,
-            "something": "<pseudonym:8d7e9ea64b00d7df5dd7d4e1c9dde8a0b70815eea27bddb67738502f4ea0d2ee>",
-        },
         expected={
             "event_id": 1234,
             "something": "<pseudonym:8d7e9ea64b00d7df5dd7d4e1c9dde8a0b70815eea27bddb67738502f4ea0d2ee>",
@@ -114,6 +98,116 @@ test_cases: list[ProcessorTestCase] = [
                     "param1": r"DOMAIN\<pseudonym:fd5ada8080bcb4a2bcf094bb7aaa7cb907fabeebfff8650676676632cdf4ac4c>"
                 },
             }
+        },
+    ),
+    ProcessorTestCase(
+        id="pseudonymize_url_subdomain",
+        rule={
+            "filter": "filter_this: does_not_matter",
+            "pseudonymizer": {
+                "mapping": {"pseudo_this": "RE_ALL_NO_CAP"},
+                "url_fields": ["pseudo_this"],
+            },
+        },
+        event={
+            "filter_this": "does_not_matter",
+            "pseudo_this": "https://www.test.de",
+        },
+        expected={
+            "filter_this": "does_not_matter",
+            "pseudo_this": (
+                "https://"
+                "<pseudonym:63559e069172188bb713ed6cc634683514c75d6294e90907be1ffcfdddd97865>"
+                ".test.de"
+            ),
+        },
+        context=[_custom_regex_mapping_file()],
+    ),
+    ProcessorTestCase(
+        id="pseudonymize_url_fragment_with_path_and_query",
+        rule={
+            "filter": "filter_this: does_not_matter",
+            "pseudonymizer": {
+                "mapping": {"pseudo_this": "RE_ALL_NO_CAP"},
+                "url_fields": ["pseudo_this"],
+            },
+        },
+        event={
+            "filter_this": "does_not_matter",
+            "pseudo_this": "https://test.de/test/?a=b#test",
+        },
+        expected={
+            "filter_this": "does_not_matter",
+            "pseudo_this": (
+                "https://test.de/"
+                "<pseudonym:25d02f39a74a2bee3e08c5c82577528f70b653f0805ad1c56570829bfb368881>"
+                "?a="
+                "<pseudonym:4c77fcd97a3d4d98eb062561c37e4ef000f0476bdf153b25ba8031f90ac89877>"
+                "#"
+                "<pseudonym:d95ac3629be3245d3f5e836c059516ad04081d513d2888f546b783d178b02e5a>"
+            ),
+        },
+        context=[_custom_regex_mapping_file()],
+    ),
+    ProcessorTestCase(
+        id="pseudonymize_list_with_two_different_element",
+        rule={
+            "filter": "pseudo_this",
+            "pseudonymizer": {
+                "mapping": {
+                    "pseudo_this": "RE_WHOLE_FIELD",
+                }
+            },
+        },
+        event={
+            "pseudo_this": ["foo", "bar"],
+        },
+        expected={
+            "pseudo_this": [
+                "<pseudonym:e008abcd3e050a10853e0c5f694a10e87d693b8cfdb3457e42376cb06ab218ed>",
+                "<pseudonym:98b611cbecbd6a4533695fad8b40a46210f736ae3ef450fb9c4ab65638397113>",
+            ],
+        },
+    ),
+    ProcessorTestCase(
+        id="pseudonymize_one_element_from_list_with_two_different_elements",
+        rule={
+            "filter": "pseudo_this",
+            "pseudonymizer": {
+                "mapping": {
+                    "pseudo_this": "RE_DOMAIN_BACKSLASH_USERNAME",
+                }
+            },
+        },
+        event={
+            "pseudo_this": ["foo\\test", "bar"],
+        },
+        expected={
+            "pseudo_this": [
+                "foo\\<pseudonym:d95ac3629be3245d3f5e836c059516ad04081d513d2888f546b783d178b02e5a>",
+                "bar",
+            ],
+        },
+    ),
+]
+
+
+test_cases: list[ProcessorTestCase] = [
+    *example_test_cases,
+    ProcessorTestCase(
+        id="pseudonymization_of_field_does_not_happen_if_already_pseudonymized",
+        rule={
+            "filter": "event_id: 1234",
+            "pseudonymizer": {"mapping": {"something": "RE_WHOLE_FIELD"}},
+            "description": "description content irrelevant for these tests",
+        },
+        event={
+            "event_id": 1234,
+            "something": "<pseudonym:8d7e9ea64b00d7df5dd7d4e1c9dde8a0b70815eea27bddb67738502f4ea0d2ee>",
+        },
+        expected={
+            "event_id": 1234,
+            "something": "<pseudonym:8d7e9ea64b00d7df5dd7d4e1c9dde8a0b70815eea27bddb67738502f4ea0d2ee>",
         },
     ),
     ProcessorTestCase(
@@ -245,29 +339,6 @@ test_cases: list[ProcessorTestCase] = [
                 "<pseudonym:e92c1d896e9cac51492a29bc4e6415b20e83d37c4a45e4d65e6c3498cdcc5b4b>"
                 "+KEEP_THIS+"
                 "<pseudonym:e92c1d896e9cac51492a29bc4e6415b20e83d37c4a45e4d65e6c3498cdcc5b4b>"
-            ),
-        },
-        context=[_custom_regex_mapping_file()],
-    ),
-    ProcessorTestCase(
-        id="pseudonymize_url_subdomain",
-        rule={
-            "filter": "filter_this: does_not_matter",
-            "pseudonymizer": {
-                "mapping": {"pseudo_this": "RE_ALL_NO_CAP"},
-                "url_fields": ["pseudo_this"],
-            },
-        },
-        event={
-            "filter_this": "does_not_matter",
-            "pseudo_this": "https://www.test.de",
-        },
-        expected={
-            "filter_this": "does_not_matter",
-            "pseudo_this": (
-                "https://"
-                "<pseudonym:63559e069172188bb713ed6cc634683514c75d6294e90907be1ffcfdddd97865>"
-                ".test.de"
             ),
         },
         context=[_custom_regex_mapping_file()],
@@ -490,32 +561,6 @@ test_cases: list[ProcessorTestCase] = [
         context=[_custom_regex_mapping_file()],
     ),
     ProcessorTestCase(
-        id="pseudonymize_url_fragment_with_path_and_query",
-        rule={
-            "filter": "filter_this: does_not_matter",
-            "pseudonymizer": {
-                "mapping": {"pseudo_this": "RE_ALL_NO_CAP"},
-                "url_fields": ["pseudo_this"],
-            },
-        },
-        event={
-            "filter_this": "does_not_matter",
-            "pseudo_this": "https://test.de/test/?a=b#test",
-        },
-        expected={
-            "filter_this": "does_not_matter",
-            "pseudo_this": (
-                "https://test.de/"
-                "<pseudonym:25d02f39a74a2bee3e08c5c82577528f70b653f0805ad1c56570829bfb368881>"
-                "?a="
-                "<pseudonym:4c77fcd97a3d4d98eb062561c37e4ef000f0476bdf153b25ba8031f90ac89877>"
-                "#"
-                "<pseudonym:d95ac3629be3245d3f5e836c059516ad04081d513d2888f546b783d178b02e5a>"
-            ),
-        },
-        context=[_custom_regex_mapping_file()],
-    ),
-    ProcessorTestCase(
         id="pseudonymize_url_except_port",
         rule={
             "filter": "filter_this: does_not_matter",
@@ -657,44 +702,25 @@ test_cases: list[ProcessorTestCase] = [
         },
     ),
     ProcessorTestCase(
-        id="pseudonymize_list_with_two_different_element",
+        id="pseudonymize_url_fields_not_in_pseudonymize",
         rule={
-            "filter": "pseudo_this",
-            "pseudonymizer": {
-                "mapping": {
-                    "pseudo_this": "RE_WHOLE_FIELD",
-                }
-            },
+            "filter": "filter_this: does_not_matter",
+            "pseudonymizer": {"mapping": {"pseudo_this": "RE_WHOLE_FIELD_CAP"}},
+            "url_fields": ["do_not_pseudo_this"],
         },
         event={
-            "pseudo_this": ["foo", "bar"],
+            "filter_this": "does_not_matter",
+            "do_not_pseudo_this": "https://www.do-not-pseudo.this.de",
+            "pseudo_this": "test",
         },
         expected={
-            "pseudo_this": [
-                "<pseudonym:e008abcd3e050a10853e0c5f694a10e87d693b8cfdb3457e42376cb06ab218ed>",
-                "<pseudonym:98b611cbecbd6a4533695fad8b40a46210f736ae3ef450fb9c4ab65638397113>",
-            ],
+            "filter_this": "does_not_matter",
+            "do_not_pseudo_this": "https://www.do-not-pseudo.this.de",
+            "pseudo_this": (
+                "<pseudonym:d95ac3629be3245d3f5e836c059516ad04081d513d2888f546b783d178b02e5a>"
+            ),
         },
-    ),
-    ProcessorTestCase(
-        id="pseudonymize_one_element_from_list_with_two_different_elements",
-        rule={
-            "filter": "pseudo_this",
-            "pseudonymizer": {
-                "mapping": {
-                    "pseudo_this": "RE_DOMAIN_BACKSLASH_USERNAME",
-                }
-            },
-        },
-        event={
-            "pseudo_this": ["foo\\test", "bar"],
-        },
-        expected={
-            "pseudo_this": [
-                "foo\\<pseudonym:d95ac3629be3245d3f5e836c059516ad04081d513d2888f546b783d178b02e5a>",
-                "bar",
-            ],
-        },
+        context=[_custom_regex_mapping_file()],
     ),
 ]
 
@@ -778,31 +804,6 @@ class TestPseudonymizer(BaseProcessorTestCase):
         processor.process(case.event)
 
         assert case.event == case.expected, case.id
-
-    def test_pseudonymize_url_fields_not_in_pseudonymize(self):
-        pseudonym = "<pseudonym:d95ac3629be3245d3f5e836c059516ad04081d513d2888f546b783d178b02e5a>"
-
-        url = "https://www.do-not-pseudo.this.de"
-        regex_pattern = "RE_WHOLE_FIELD_CAP"
-        event = {
-            "filter_this": "does_not_matter",
-            "do_not_pseudo_this": url,
-            "pseudo_this": "test",
-        }
-        rule = {
-            "filter": "filter_this: does_not_matter",
-            "pseudonymizer": {"mapping": {"pseudo_this": regex_pattern}},
-            "url_fields": ["do_not_pseudo_this"],
-        }
-        config: dict[str, Any] = deepcopy(self.CONFIG)
-        config["rules"] = [rule]
-        config["regex_mapping"] = str(_custom_regex_mapping_file().source_path)
-        processor = self._create_test_instance(config={"pseudonymizer": config})
-        processor.setup()
-        processor.process(event)
-
-        assert event["do_not_pseudo_this"] == url
-        assert event["pseudo_this"] == pseudonym
 
     def test_replace_regex_keywords_by_regex_expression_is_idempotent(self):
         rule_dict = {
