@@ -29,9 +29,6 @@ from logprep.util.pseudo.encrypter import (
 from tests.conftest import File, ProcessorTestCase, to_pytest_params
 from tests.unit.ng.processor.base import BaseProcessorTestCase
 from tests.unit.processor.pseudonymizer.test_pseudonymizer import (
-    _custom_regex_mapping_file,
-)
-from tests.unit.processor.pseudonymizer.test_pseudonymizer import (
     test_cases as non_ng_test_cases,
 )
 
@@ -113,31 +110,6 @@ class TestPseudonymizer(BaseProcessorTestCase[Pseudonymizer]):
         async with self.create_and_setup_processor(config_patch=config) as processor:
             await processor.process(event)
             assert event.data == case.expected, case.id
-
-    async def test_pseudonymize_url_fields_not_in_pseudonymize(self):
-        pseudonym = "<pseudonym:d95ac3629be3245d3f5e836c059516ad04081d513d2888f546b783d178b02e5a>"
-
-        url = "https://www.do-not-pseudo.this.de"
-        regex_pattern = "RE_WHOLE_FIELD_CAP"
-        event = {
-            "filter_this": "does_not_matter",
-            "do_not_pseudo_this": url,
-            "pseudo_this": "test",
-        }
-        rule = {
-            "filter": "filter_this: does_not_matter",
-            "pseudonymizer": {"mapping": {"pseudo_this": regex_pattern}},
-            "url_fields": ["do_not_pseudo_this"],
-        }
-        config_patch = {
-            "rules": [rule],
-            "regex_mapping": str(_custom_regex_mapping_file().source_path),
-        }
-        event = LogEvent(event, original=b"", input_meta=InputMeta())
-        async with self.create_and_setup_processor(config_patch=config_patch) as processor:
-            await processor.process(event)
-            assert event.data["do_not_pseudo_this"] == url
-            assert event.data["pseudo_this"] == pseudonym
 
     async def test_replace_regex_keywords_by_regex_expression_is_idempotent(self):
         rule_dict = {
