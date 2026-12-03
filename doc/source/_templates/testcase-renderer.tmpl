@@ -97,12 +97,6 @@
         {%- set rule, event, expected = item.rule, item.event, item.expected -%}
         {%- set context = item.context | default(none) -%}
 
-    {%- elif item.values is defined and item.values | length == 1 and item.values[0].rule is defined -%}
-        {#- pytest.param(ProcessorTestCase(...), id=id) -#}
-        {%- set case = item.values[0] -%}
-        {%- set rule, event, expected = case.rule, case.event, case.expected -%}
-        {%- set context = case.context | default(none) -%}
-
     {%- else -%}
         {#- pytest.param(rule, event, expected, [context], id=id) -#}
         {#- (id, rule, event, expected) -#}
