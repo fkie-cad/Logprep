@@ -1,6 +1,6 @@
 .. -*- mode: rst -*-
 
-{% macro block(label, lang, code) -%}
+{% macro block(label, lang, code, trailing_newlines=false) -%}
     {%- if lang == "yaml" -%}
         {%- set formatted = code | yaml_pretty -%}
     {%- elif lang == "json" -%}
@@ -12,6 +12,9 @@
    :caption: {{ label }}
 
    {{ formatted | indent(width=3) }}
+    {%- if trailing_newlines -%}
+        {{ "\n\n" }}
+    {%- endif -%}
 {%- endmacro %}
 
 {% macro events(before, after) -%}
@@ -27,7 +30,7 @@
         {#- Legacy dictionary context -#}
         {%- for path, spec in context.items() -%}
             {%- if spec is mapping and spec.body is defined -%}
-                {{ block("Content of ``" ~ path ~ "``", "yaml", spec.body) }}{{ "\n\n" }}
+                {{ block("Content of ``" ~ path ~ "``", "yaml", spec.body, trailing_newlines=true) }}
             {%- endif -%}
         {%- endfor -%}
     {%- elif context -%}
@@ -36,12 +39,12 @@
                 {#- File context -#}
                 {%- if spec.content is defined and spec.content is not none -%}
                     {%- if spec.content is string -%}
-                        {{ block("Content of ``" ~ spec.path ~ "``", "text", spec.content) }}{{ "\n\n" }}
+                        {{ block("Content of ``" ~ spec.path ~ "``", "text", spec.content, trailing_newlines=true) }}
                     {%- else -%}
-                        {{ block("Content of ``" ~ spec.path ~ "``", "yaml", spec.content) }}{{ "\n\n" }}
+                        {{ block("Content of ``" ~ spec.path ~ "``", "yaml", spec.content, trailing_newlines=true) }}
                     {%- endif -%}
                 {%- elif spec.source_path is defined and spec.source_path is not none -%}
-                    {{ block("Source file for ``" ~ spec.path ~ "``", "text", spec.source_path) }}{{ "\n\n" }}
+                    {{ block("Source file for ``" ~ spec.path ~ "``", "text", spec.source_path, trailing_newlines=true) }}
                 {%- endif -%}
             {%- elif spec is endpoint -%}
                 {#- Endpoint context -#}
@@ -49,20 +52,20 @@
                     "method": spec.method,
                     "url": spec.url,
                     "response_status": spec.response_status
-                }) }}{{ "\n\n" }}
+                }, trailing_newlines=true) }}
 
                 {%- if spec.response_headers is defined and spec.response_headers is not none -%}
-                    {{ block("Response headers", "yaml", spec.response_headers) }}{{ "\n\n" }}
+                    {{ block("Response headers", "yaml", spec.response_headers, trailing_newlines=true) }}
                 {%- endif -%}
 
                 {%- if spec.response_json is defined and spec.response_json is not none -%}
-                    {{ block("Response JSON", "json", spec.response_json) }}{{ "\n\n" }}
+                    {{ block("Response JSON", "json", spec.response_json, trailing_newlines=true) }}
                 {%- elif spec.response_body is defined and spec.response_body is not none -%}
-                    {{ block("Response body", "text", spec.response_body) }}{{ "\n\n" }}
+                    {{ block("Response body", "text", spec.response_body, trailing_newlines=true) }}
                 {%- endif -%}
 
                 {%- if spec.response_delay is defined and spec.response_delay is not none -%}
-                    {{ block("Response delay", "yaml", spec.response_delay) }}{{ "\n\n" }}
+                    {{ block("Response delay", "yaml", spec.response_delay, trailing_newlines=true) }}
                 {%- endif -%}
             {%- endif -%}
         {%- endfor -%}
