@@ -11,6 +11,8 @@
 import asyncio
 import re
 from copy import deepcopy
+from pathlib import Path
+from typing import Any
 from unittest import mock
 
 import pytest
@@ -24,7 +26,11 @@ from logprep.util.pseudo.encrypter import (
     DualPKCS1HybridCTREncrypter,
     DualPKCS1HybridGCMEncrypter,
 )
+from tests.conftest import File, ProcessorTestCase, to_pytest_params
 from tests.unit.ng.processor.base import BaseProcessorTestCase
+from tests.unit.processor.pseudonymizer.test_pseudonymizer import (
+    _custom_regex_mapping_file,
+)
 from tests.unit.processor.pseudonymizer.test_pseudonymizer import (
     test_cases as non_ng_test_cases,
 )
@@ -51,10 +57,6 @@ class TestPseudonymizer(BaseProcessorTestCase[Pseudonymizer]):
         "logprep_pseudonymizer_num_cache_entries",
         "logprep_pseudonymizer_cache_load",
     ]
-
-    async def async_setup(self) -> None:
-        await super().async_setup()
-        self.regex_mapping = self.CONFIG.get("regex_mapping")
 
     @pytest.mark.parametrize(
         "config_change, error, msg",
@@ -87,25 +89,30 @@ class TestPseudonymizer(BaseProcessorTestCase[Pseudonymizer]):
         else:
             Factory.create({"name": config})
 
-    @pytest.mark.parametrize("testcase, rule, event, expected, regex_mapping", test_cases)
-    async def test_testcases(self, testcase, rule, event, expected, regex_mapping):
-        if regex_mapping is not None:
-            self.regex_mapping = regex_mapping
+    @pytest.mark.parametrize("case", to_pytest_params(test_cases))
+    async def test_testcases(
+        self,
+        case: ProcessorTestCase,
+        provision_context,
+        tmp_path: Path,
+    ):
+        config: dict[str, Any] = deepcopy(self.CONFIG)
+        config["rules"] = [case.rule]
 
-        await self._load_rule(rule)
-        event = LogEvent(event, original=b"", input_meta=InputMeta())
+        if case.context:
+            (regex_mapping,) = case.context
+            assert isinstance(regex_mapping, File)
 
-        await self.object.setup()
-        await self.object.process(event)
+            for key in ("pubkey_analyst", "pubkey_depseudo"):
+                config[key] = str(Path(config[key]).resolve())
 
-        assert event.data == expected, testcase
+            provision_context(case.context)
+            config["regex_mapping"] = str(tmp_path / regex_mapping.path)
 
-    async def _load_rule(self, rule):
-        config = deepcopy(self.CONFIG)
-        config["rules"] = [rule]
-        config["regex_mapping"] = self.regex_mapping
-
-        self.object = Factory.create({"test instance": config})
+        event = LogEvent(case.event, original=b"", input_meta=InputMeta())
+        async with self.create_and_setup_processor(config_patch=config) as processor:
+            await processor.process(event)
+            assert event.data == case.expected, case.id
 
     async def test_pseudonymize_url_fields_not_in_pseudonymize(self):
         pseudonym = "<pseudonym:d95ac3629be3245d3f5e836c059516ad04081d513d2888f546b783d178b02e5a>"
@@ -122,16 +129,15 @@ class TestPseudonymizer(BaseProcessorTestCase[Pseudonymizer]):
             "pseudonymizer": {"mapping": {"pseudo_this": regex_pattern}},
             "url_fields": ["do_not_pseudo_this"],
         }
-        self.regex_mapping = "tests/testdata/unit/pseudonymizer/pseudonymizer_regex_mapping.yml"
-
-        await self._load_rule(rule)
+        config_patch = {
+            "rules": [rule],
+            "regex_mapping": str(_custom_regex_mapping_file().source_path),
+        }
         event = LogEvent(event, original=b"", input_meta=InputMeta())
-
-        await self.object.setup()
-        await self.object.process(event)
-
-        assert event.data["do_not_pseudo_this"] == url
-        assert event.data["pseudo_this"] == pseudonym
+        async with self.create_and_setup_processor(config_patch=config_patch) as processor:
+            await processor.process(event)
+            assert event.data["do_not_pseudo_this"] == url
+            assert event.data["pseudo_this"] == pseudonym
 
     async def test_replace_regex_keywords_by_regex_expression_is_idempotent(self):
         rule_dict = {
@@ -139,17 +145,21 @@ class TestPseudonymizer(BaseProcessorTestCase[Pseudonymizer]):
             "pseudonymizer": {"mapping": {"something": "RE_WHOLE_FIELD"}},
             "description": "description content irrelevant for these tests",
         }
-        await self._load_rule(rule_dict)  # First call
-        await self.object.setup()
-        expected_pattern = re.compile("(.*)")
-        assert self.object._rule_tree.rules[0].pseudonyms == {"something": expected_pattern}
-        await self.object._replace_regex_keywords_by_regex_expression()  # Second Call
-        assert self.object._rule_tree.rules[0].pseudonyms == {"something": expected_pattern}
+        async with self.create_and_setup_processor(
+            config_patch={"rules": [rule_dict]}
+        ) as processor:
+            expected_pattern = re.compile("(.*)")
+            assert processor._rule_tree.rules[0].pseudonyms == {"something": expected_pattern}
+            await processor._replace_regex_keywords_by_regex_expression()  # Second Call
+            assert processor._rule_tree.rules[0].pseudonyms == {"something": expected_pattern}
 
     async def test_pseudonymize_string_adds_pseudonyms(self):
-        self.object._event = LogEvent({"does not": "matter"}, original=b"", input_meta=InputMeta())
-        assert self.object._pseudonymize_string("foo").startswith("<pseudonym:")
-        assert len(self.object._event.extra_data) == 1
+        async with self.create_and_setup_processor() as processor:
+            processor._event = LogEvent(
+                {"does not": "matter"}, original=b"", input_meta=InputMeta()
+            )
+            assert processor._pseudonymize_string("foo").startswith("<pseudonym:")
+            assert len(processor._event.extra_data) == 1
 
     async def test_resolve_from_cache_pseudonym(self):
         rule_dict = {
@@ -171,13 +181,14 @@ class TestPseudonymizer(BaseProcessorTestCase[Pseudonymizer]):
                 },
             }
         }
-        await self._load_rule(rule_dict)
         event = LogEvent(event, original=b"", input_meta=InputMeta())
-        await self.object.setup()
-        await self.object.process(event)
-        assert self.object.metrics.new_results.value == 1
-        assert self.object.metrics.cached_results.value == 1
-        assert self.object.metrics.num_cache_entries.value == 1
+        async with self.create_and_setup_processor(
+            config_patch={"rules": [rule_dict]}
+        ) as processor:
+            await processor.process(event)
+            assert processor.metrics.new_results.value == 1
+            assert processor.metrics.cached_results.value == 1
+            assert processor.metrics.num_cache_entries.value == 1
 
     async def test_resolve_from_cache_pseudonymize_urls(self):
         rule_dict = {
@@ -195,15 +206,16 @@ class TestPseudonymizer(BaseProcessorTestCase[Pseudonymizer]):
             "pseudo_this": "https://www.pseudo.this.de",
             "and_pseudo_this": "https://www.pseudo.this.de",
         }
-        await self._load_rule(rule_dict)
         event = LogEvent(event, original=b"", input_meta=InputMeta())
-        await self.object.setup()
-        await self.object.process(event)
-        # 1 subdomains -> pseudonym_cache, 1 url -> url_cache
-        assert self.object.metrics.new_results.value == 2
-        # second url is cached, no string pseudonymization needed
-        assert self.object.metrics.cached_results.value == 1
-        assert self.object.metrics.num_cache_entries.value == 2, "same as new results"
+        async with self.create_and_setup_processor(
+            config_patch={"rules": [rule_dict]}
+        ) as processor:
+            await processor.process(event)
+            # 1 subdomains -> pseudonym_cache, 1 url -> url_cache
+            assert processor.metrics.new_results.value == 2
+            # second url is cached, no string pseudonymization needed
+            assert processor.metrics.cached_results.value == 1
+            assert processor.metrics.num_cache_entries.value == 2, "same as new results"
 
     @pytest.mark.parametrize(
         "url, expected",
@@ -239,8 +251,11 @@ class TestPseudonymizer(BaseProcessorTestCase[Pseudonymizer]):
         ],
     )
     async def test_pseudonymize_url(self, url, expected):
-        self.object._event = LogEvent({"does not": "matter"}, original=b"", input_meta=InputMeta())
-        assert self.object._pseudonymize_url(url) == expected
+        async with self.create_and_setup_processor() as processor:
+            processor._event = LogEvent(
+                {"does not": "matter"}, original=b"", input_meta=InputMeta()
+            )
+            assert processor._pseudonymize_url(url) == expected
 
     async def test_process_returns_extra_output(self):
         rule_dict = {
@@ -261,19 +276,20 @@ class TestPseudonymizer(BaseProcessorTestCase[Pseudonymizer]):
                 },
             },
         }
-        await self._load_rule(rule_dict)  # First call
         event = LogEvent(event, original=b"", input_meta=InputMeta())
-        await self.object.setup()
-        await self.object.process(event)
-        assert len(event.extra_data) == 1, "Should contain only one pseudonym"
-        pseudonym_event = event.extra_data[0]
-        assert pseudonym_event.data
-        assert isinstance(pseudonym_event, PseudonymEvent)
-        assert pseudonym_event.output_name == "kafka"
-        assert pseudonym_event.output_target == "topic"
-        assert pseudonym_event.data.get("pseudonym"), "pseudonym is set"
-        assert pseudonym_event.data.get("origin"), "encrypted original is set"
-        assert pseudonym_event.data.get("@timestamp"), "timestamp is set if present in event"
+        async with self.create_and_setup_processor(
+            config_patch={"rules": [rule_dict]}
+        ) as processor:
+            await processor.process(event)
+            assert len(event.extra_data) == 1, "Should contain only one pseudonym"
+            pseudonym_event = event.extra_data[0]
+            assert pseudonym_event.data
+            assert isinstance(pseudonym_event, PseudonymEvent)
+            assert pseudonym_event.output_name == "kafka"
+            assert pseudonym_event.output_target == "topic"
+            assert pseudonym_event.data.get("pseudonym"), "pseudonym is set"
+            assert pseudonym_event.data.get("origin"), "encrypted original is set"
+            assert pseudonym_event.data.get("@timestamp"), "timestamp is set if present in event"
 
     async def test_extra_output_contains_only_one_pseudonym_even_if_pseudonym_appears_multiple_times_in_event(
         self,
@@ -298,20 +314,21 @@ class TestPseudonymizer(BaseProcessorTestCase[Pseudonymizer]):
                 },
             },
         }
-        await self._load_rule(rule_dict)
         event = LogEvent(event, original=b"", input_meta=InputMeta())
-        await self.object.setup()
-        event = await self.object.process(event)
-        assert (
-            len(event.extra_data) == 1
-        ), "Should contain only one pseudonym, as the value for both is the same"
-        pseudonym_event = event.extra_data[0]
-        assert pseudonym_event
-        assert pseudonym_event.output_name == "kafka"
-        assert pseudonym_event.output_target == "topic"
-        assert pseudonym_event.data.get("pseudonym"), "pseudonym is set"
-        assert pseudonym_event.data.get("origin"), "encrypted original is set"
-        assert pseudonym_event.data.get("@timestamp"), "timestamp is set if present in event"
+        async with self.create_and_setup_processor(
+            config_patch={"rules": [rule_dict]}
+        ) as processor:
+            event = await processor.process(event)
+            assert (
+                len(event.extra_data) == 1
+            ), "Should contain only one pseudonym, as the value for both is the same"
+            pseudonym_event = event.extra_data[0]
+            assert pseudonym_event
+            assert pseudonym_event.output_name == "kafka"
+            assert pseudonym_event.output_target == "topic"
+            assert pseudonym_event.data.get("pseudonym"), "pseudonym is set"
+            assert pseudonym_event.data.get("origin"), "encrypted original is set"
+            assert pseudonym_event.data.get("@timestamp"), "timestamp is set if present in event"
 
     async def test_extra_output_contains_different_pseudonyms_for_different_values(self):
         rule_dict = {
@@ -334,27 +351,28 @@ class TestPseudonymizer(BaseProcessorTestCase[Pseudonymizer]):
                 },
             },
         }
-        await self._load_rule(rule_dict)
         event = LogEvent(event, original=b"", input_meta=InputMeta())
-        await self.object.setup()
-        event = await self.object.process(event)
-        assert len(event.extra_data) == 2, "Should contain two pseudonyms, for each value one"
-        pseudonym_1 = event.extra_data[0]
-        assert pseudonym_1.data.get("pseudonym"), "pseudonym is set"
-        assert pseudonym_1.data.get("origin"), "encrypted original is set"
-        assert pseudonym_1.data.get("@timestamp"), "timestamp is set if present in event"
+        async with self.create_and_setup_processor(
+            config_patch={"rules": [rule_dict]}
+        ) as processor:
+            event = await processor.process(event)
+            assert len(event.extra_data) == 2, "Should contain two pseudonyms, for each value one"
+            pseudonym_1 = event.extra_data[0]
+            assert pseudonym_1.data.get("pseudonym"), "pseudonym is set"
+            assert pseudonym_1.data.get("origin"), "encrypted original is set"
+            assert pseudonym_1.data.get("@timestamp"), "timestamp is set if present in event"
 
-        pseudonym_2 = event.extra_data[1]
-        assert pseudonym_2.data.get("pseudonym"), "pseudonym is set"
-        assert pseudonym_2.data.get("origin"), "encrypted original is set"
-        assert pseudonym_2.data.get("@timestamp"), "timestamp is set if present in event"
+            pseudonym_2 = event.extra_data[1]
+            assert pseudonym_2.data.get("pseudonym"), "pseudonym is set"
+            assert pseudonym_2.data.get("origin"), "encrypted original is set"
+            assert pseudonym_2.data.get("@timestamp"), "timestamp is set if present in event"
 
-        assert pseudonym_1.data.get("pseudonym") != pseudonym_2.data.get(
-            "pseudonym"
-        ), "pseudonyms should differ"
-        assert pseudonym_1.data.get("origin") != pseudonym_2.data.get(
-            "origin"
-        ), "origins should differ"
+            assert pseudonym_1.data.get("pseudonym") != pseudonym_2.data.get(
+                "pseudonym"
+            ), "pseudonyms should differ"
+            assert pseudonym_1.data.get("origin") != pseudonym_2.data.get(
+                "origin"
+            ), "origins should differ"
 
     async def test_ignores_missing_field_but_add_warning(self):
         rule_dict = {
@@ -377,14 +395,15 @@ class TestPseudonymizer(BaseProcessorTestCase[Pseudonymizer]):
                 },
             },
         }
-        await self._load_rule(rule_dict)
         event = LogEvent(event, original=b"", input_meta=InputMeta())
-        await self.object.setup()
-        extra_output = await self.object.process(event)
-        pseudonym_event = extra_output.extra_data[0]
-        assert pseudonym_event.data.get("pseudonym"), "pseudonym is set"
-        assert "_pseudonymizer_missing_field_warning" in event.data.get("tags", [])
-        assert len(event.extra_data) == 1, "only ONE pseudonym is set"
+        async with self.create_and_setup_processor(
+            config_patch={"rules": [rule_dict]}
+        ) as processor:
+            extra_output = await processor.process(event)
+            pseudonym_event = extra_output.extra_data[0]
+            assert pseudonym_event.data.get("pseudonym"), "pseudonym is set"
+            assert "_pseudonymizer_missing_field_warning" in event.data.get("tags", [])
+            assert len(event.extra_data) == 1, "only ONE pseudonym is set"
 
     @pytest.mark.parametrize(
         "mode, encrypter_class",
@@ -393,18 +412,19 @@ class TestPseudonymizer(BaseProcessorTestCase[Pseudonymizer]):
     async def test_uses_encrypter(self, mode, encrypter_class):
         config = deepcopy(self.CONFIG)
         config["mode"] = mode
-        object_with_encrypter = Factory.create({"pseudonymizer": config})
-        assert isinstance(object_with_encrypter._encrypter, encrypter_class)
+        processor = Factory.create({"pseudonymizer": config})
+        assert isinstance(processor._encrypter, encrypter_class)
 
     async def test_setup_initializes_encrypter_asynchronously(self):
         with mock.patch(
             "logprep.ng.processor.pseudonymizer.processor.asyncio.to_thread",
             wraps=asyncio.to_thread,
         ) as to_thread:
-            await self.object.setup()
-
-        assert any(call.args and callable(call.args[0]) for call in to_thread.await_args_list)
-        assert self.object._encrypter is not None
+            async with self.create_and_setup_processor() as processor:
+                assert any(
+                    call.args and callable(call.args[0]) for call in to_thread.await_args_list
+                )
+                assert processor._encrypter is not None
 
     async def test_setup_raises_invalid_configuration_on_missing_regex_mapping(self):
         rule_dict = {
@@ -415,14 +435,13 @@ class TestPseudonymizer(BaseProcessorTestCase[Pseudonymizer]):
                 }
             },
         }
-        await self._load_rule(rule_dict)
-        await self.object.setup()
-        self.object.rules[0].mapping["winlog.event_data.param2"] = "RE_DOES_NOT_EXIST"
-        error_message = (
-            r"Regex keyword 'RE_DOES_NOT_EXIST' not found in regex_mapping '.*\/regex_mapping.yml'"
-        )
-        with pytest.raises(InvalidConfigurationError, match=error_message):
-            await self.object.setup()
+        async with self.create_and_setup_processor(
+            config_patch={"rules": [rule_dict]}
+        ) as processor:
+            processor.rules[0].mapping["winlog.event_data.param2"] = "RE_DOES_NOT_EXIST"
+            error_message = r"Regex keyword 'RE_DOES_NOT_EXIST' not found in regex_mapping '.*\/regex_mapping.yml'"
+            with pytest.raises(InvalidConfigurationError, match=error_message):
+                await processor.setup()
 
     async def test_cache_metrics_updated(self):
         rule_dict = {
@@ -443,14 +462,14 @@ class TestPseudonymizer(BaseProcessorTestCase[Pseudonymizer]):
                 },
             },
         }
-        await self._load_rule(rule_dict)
-
         event = LogEvent(event, original=b"", input_meta=InputMeta())
-        await self.object.setup()
-        await self.object.process(deepcopy(event))
-        await self.object.process(deepcopy(event))
-        await self.object.process(event)
-        # because the event is the same, the result is cached
-        assert self.object.metrics.new_results.value == 1
-        assert self.object.metrics.cached_results.value == 2
-        assert self.object.metrics.num_cache_entries.value == 1
+        async with self.create_and_setup_processor(
+            config_patch={"rules": [rule_dict]}
+        ) as processor:
+            await processor.process(deepcopy(event))
+            await processor.process(deepcopy(event))
+            await processor.process(event)
+            # because the event is the same, the result is cached
+            assert processor.metrics.new_results.value == 1
+            assert processor.metrics.cached_results.value == 2
+            assert processor.metrics.num_cache_entries.value == 1
