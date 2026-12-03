@@ -73,18 +73,18 @@
 {%- endmacro %}
 
 {% macro render_case(title, icon, rule, before, after, context, is_open) -%}
+    {%- set rendered_context = render_context(context) | trim -%}
 .. dropdown:: {{ title }}
    :icon: {{ icon }}
-{%- if is_open %}
+    {%- if is_open +%}
    :open:
-{%- endif %}
+    {%- endif +%}
 
    {{ block("Rule configuration", "yaml", rule) | indent(width=3) }}
+    {%- if rendered_context +%}
 
-{% set rendered_context = render_context(context) | trim -%}
-{% if rendered_context %}
    {{ rendered_context | indent(width=3) }}
-{% endif %}
+    {%- endif +%}
 
    {{ events(before, after) | indent(width=3) }}
 {%- endmacro %}
