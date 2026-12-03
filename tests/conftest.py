@@ -8,6 +8,7 @@
 # pylint: disable=too-many-branches
 # pylint: disable=too-many-statements
 # pylint: disable=unused-import
+# pylint: disable=unused-argument
 
 """Global configuration and fixtures for all pytest-based tests"""
 
@@ -18,7 +19,6 @@ import json
 import re
 import shutil
 import time
-from collections import deque
 from collections.abc import Sequence
 from copy import deepcopy
 from multiprocessing import active_children, set_start_method
@@ -29,7 +29,7 @@ from unittest import mock
 import pytest
 import responses
 from _pytest.mark.structures import ParameterSet
-from aiointercept import CallbackResult, aiointercept
+from aiointercept import aiointercept
 from prometheus_client import REGISTRY
 
 from logprep.ng.util.getter import HttpGetter as NGHttpGetter
@@ -43,7 +43,7 @@ from tests.unit.ng.processor.base import (
     BaseProcessorTestCase as NgBaseProcessorTestCase,
 )
 from tests.unit.processor.base import BaseProcessorTestCase
-from tests.utils import Endpoint, File, Response
+from tests.utils import Endpoint, File
 
 
 @pytest.fixture(autouse=True)
@@ -122,24 +122,6 @@ async def provision_context(
     """Provision file and HTTP mocks for sync requests and async aiohttp clients."""
     project_root = pytestconfig.rootpath
 
-    def _endpoint_callback(
-        _url: Any,
-        *,
-        endpoint: Endpoint,
-        responses: deque[Response],
-        **_kwargs: Any,
-    ) -> CallbackResult:
-        endpoint.on_call()
-        response = responses.popleft() if len(responses) > 1 else responses[0]
-
-        return CallbackResult(
-            status=response.status,
-            reason=response.reason,
-            body=response.get_body() or "",
-            headers=response.headers,
-            content_type=response.get_content_type(),
-        )
-
     async with contextlib.AsyncExitStack() as stack:
         mocked_responses = stack.enter_context(
             responses.RequestsMock(assert_all_requests_are_fired=False)
@@ -149,27 +131,21 @@ async def provision_context(
         def _apply_provision_element(item: Any) -> bool:
             has_files = False
             if isinstance(item, list):
-                for item in item:
-                    return _apply_provision_element(item)
-
+                for entry in item:
+                    has_files |= _apply_provision_element(entry)
             elif isinstance(item, Endpoint):
-                response_queue = deque(req for req, _ in item.get_requests())
+                mocked_aiohttp.add(
+                    item.get_url(),
+                    method=item.method,
+                    repeat=True,
+                    callback=item.aiohttp_callback,
+                )
 
-                if response_queue:
-                    repeat = item.repeat
-                    if repeat is not True:
-                        repeat = len(response_queue) - 1 + max(1, int(repeat))
-
-                    mocked_aiohttp.add(
-                        item.get_url(),
-                        method=item.method,
-                        repeat=repeat,
-                        callback=functools.partial(
-                            _endpoint_callback,
-                            endpoint=item,
-                            responses=response_queue,
-                        ),
-                    )
+                mocked_responses.add_callback(
+                    method=item.method,
+                    url=item.get_url(),
+                    callback=item.responses_callback,
+                )
 
             elif isinstance(item, File):
                 file_path = tmp_path / item.path.removeprefix("file://")

@@ -1,3 +1,7 @@
+# pylint: disable=missing-module-docstring
+# pylint: disable=missing-class-docstring
+# pylint: disable=missing-function-docstring
+
 import contextlib
 import inspect
 import json
@@ -7,6 +11,7 @@ from copy import deepcopy
 from typing import Any, Literal, TypeAlias
 from unittest import mock
 
+import aiointercept
 import pytest
 from _pytest.mark.structures import ParameterSet
 from attrs import define, field
@@ -26,6 +31,8 @@ class Response:
     json: FieldValue | Missing = MISSING
     content_type: str | None = None
     headers: dict[str, str] | None = None
+    expected_request_body: str | None = None
+    expected_request_json: FieldValue | Missing = MISSING
 
     def get_body(self) -> str | bytes | None:
         if self.json is not MISSING:
@@ -39,6 +46,9 @@ class Response:
             return "application/json"
         return "text/plain"
 
+    def get_header(self) -> dict[str, str]:
+        return {"Content-Type": self.get_content_type()}
+
 
 @define(kw_only=True)
 class Endpoint(Response):
@@ -48,6 +58,8 @@ class Endpoint(Response):
     responses: Sequence[Response] | None = None
     repeat: bool | int = True
     _call_count: int = 0
+    _all_calls_as_expected: bool = True
+    _request_iterator: Generator[Response] | None = None
 
     def get_url(self) -> str | re.Pattern[str]:
         if self.url_pattern is not None:
@@ -62,16 +74,59 @@ class Endpoint(Response):
     def call_count(self) -> int:
         return self._call_count
 
-    def on_call(self, *_args, **_kwargs) -> None:
+    def _advance_response(self, url: str) -> Response:
         self._call_count += 1
+        if self._request_iterator is None:
+            self._request_iterator = self._get_request_iterator()
+        try:
+            response = next(self._request_iterator)
+        except StopIteration:
+            raise AssertionError(f"Unexpected call to url {url!r}.")
+        return response
 
-    def get_requests(self) -> Generator[tuple[Response, bool]]:
+    def aiohttp_callback(
+        self, url: str, json: FieldValue = None, **_kwargs: Any
+    ) -> aiointercept.CallbackResult:
+        response = self._advance_response(url)
+        if response.expected_request_json is not MISSING and json != self.expected_request_json:
+            raise AssertionError(
+                f"On call to url {url!r} a json request body mismatch:\n"
+                f"Expected:\n{response.expected_request_json!r}\n"
+                f"Result:\n{json}"
+            )
+        return aiointercept.CallbackResult(
+            status=response.status,
+            reason=response.reason,
+            body=response.get_body() or "",
+            headers=response.headers,
+            content_type=response.get_content_type(),
+        )
+
+    def responses_callback(self, request: Any) -> Any:
+        response = self._advance_response(request.url)
+        if (
+            response.expected_request_json is not MISSING
+            and json.loads(request.body) != self.expected_request_json
+        ):
+            raise AssertionError(
+                f"On call to url {request.url!r} a json request body mismatch:\n"
+                f"Expected:\n{response.expected_request_json!r}\n"
+                f"Result:\n{request.body}"
+            )
+        return response.status, response.get_header(), response.get_body()
+
+    def _get_request_iterator(self) -> Generator[Response]:
         if self.responses is None:
-            yield self, True
+            if self.repeat is True:
+                while True:
+                    yield self
+            elif isinstance(self.repeat, int):
+                yield from [self] * self.repeat
+            else:
+                yield self
         else:
-            for index, res in enumerate(self.responses):
-
-                yield res, index == (len(self.responses) - 1)
+            for res in self.responses:
+                yield res
 
 
 @define(kw_only=True, slots=True)

@@ -146,31 +146,21 @@ class TestRequester(BaseProcessorTestCase[Requester]):
         "rules": ["tests/testdata/unit/requester/rules"],
     }
 
-    @pytest.mark.parametrize("rule, event, expected, response_kwargs", test_cases)
+    @pytest.mark.parametrize("testcase", test_cases)
     async def test_testcases(
         self,
-        rule,
-        event,
-        expected,
-        response_kwargs,
-        request_server,
+        testcase,
+        provision_context,
     ):
-        async with request_server(response_kwargs) as (server, calls):
-            rule, event, expected = _prepare_testcase(
-                rule,
-                event,
-                expected,
-                response_kwargs,
-                server,
-            )
-            event = LogEvent(event, original=b"", input_meta=InputMeta())
+        provision_context(testcase.context)
 
-            async with self.create_and_setup_processor(override_shared=True):
-                await self._load_rule(rule)
-                await self.object.process(event)
+        event = LogEvent(testcase.event, original=b"", input_meta=InputMeta())
 
-        assert event.data == expected
-        _assert_request(response_kwargs, calls)
+        async with self.create_and_setup_processor(override_shared=True):
+            await self._load_rule(testcase.rule)
+            await self.object.process(event)
+
+        assert event.data == testcase.expected
 
     @pytest.mark.parametrize(
         "rule, event, expected, response_kwargs, error_message",
