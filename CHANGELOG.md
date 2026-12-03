@@ -1,4 +1,12 @@
 ## Upcoming Changes
+
+### Breaking
+
+### Features
+
+### Improvements
+
+## 23.0.0
 ### Breaking
 * decoder: parse `ident` and `pid` only from tags followed by colon+space, otherwise set to `None` in `syslog_rfc3164*`
 * decoder: reject unsupported timestamp formats and PRI values with more than 3 digits in `syslog_*`
