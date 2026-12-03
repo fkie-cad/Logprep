@@ -82,7 +82,6 @@
 
    {{ block("Rule configuration", "yaml", rule) | indent(width=3) }}
     {%- if rendered_context +%}
-
    {{ rendered_context | indent(width=3) }}
     {%- endif +%}
 
@@ -144,6 +143,7 @@
 .. dropdown:: Additional examples
    :icon: list-unordered
 
-{% for item in extra %}   {{ case_from_item(item, false) | indent(width=3) }}{{ "\n\n" }}
+{% for item in extra %}
+   {{ case_from_item(item, false) | indent(width=3) }}{{ "\n\n" }}
 {%- endfor -%}
 {%- endif %}
