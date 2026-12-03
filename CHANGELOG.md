@@ -22,7 +22,7 @@
 * test: improve `string_splitter` test cases
 * docs: adapt `testcase-renderer` to support both legacy and new test case structures
 * test: improve `pseudonymizer` test cases
-* docs: extend Pseudonymizer documentation with test case examples
+* docs: extend `pseudonymizer` documentation with test case examples
 
 ### Bugfix
 * ng: prevent refresh callback failures from interrupting subsequent callbacks
