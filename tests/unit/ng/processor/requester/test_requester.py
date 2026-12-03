@@ -146,7 +146,7 @@ class TestRequester(BaseProcessorTestCase[Requester]):
         "rules": ["tests/testdata/unit/requester/rules"],
     }
 
-    @pytest.mark.parametrize("testcase", test_cases)
+    @pytest.mark.parametrize("testcase", test_cases, ids=lambda c: c.id)
     async def test_testcases(
         self,
         testcase,

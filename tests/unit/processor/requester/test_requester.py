@@ -411,12 +411,13 @@ class TestRequester(BaseProcessorTestCase):
         "rules": ["tests/testdata/unit/requester/rules"],
     }
 
-    @pytest.mark.parametrize("testcase", test_cases)
+    @pytest.mark.parametrize("testcase", test_cases, ids=lambda c: c.id)
     def test_testcases(self, testcase, provision_context):
         provision_context(testcase.context)
         self._load_rule(testcase.rule)
         event = deepcopy(testcase.event)
-        self.object.process(event)
+        result = self.object.process(event)
+        assert not result.errors
         assert event == testcase.expected
 
     @responses.activate

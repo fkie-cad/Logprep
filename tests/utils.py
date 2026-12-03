@@ -47,7 +47,10 @@ class Response:
         return "text/plain"
 
     def get_header(self) -> dict[str, str]:
-        return {"Content-Type": self.get_content_type()}
+        headers = {} if not self.headers else self.headers.copy()
+        if self.content_type is not None:
+            headers["Content-Type"] = self.get_content_type()
+        return headers
 
 
 @define(kw_only=True)
@@ -56,10 +59,8 @@ class Endpoint(Response):
     url_pattern: str | re.Pattern[str] | None = None
     method: Literal["HEAD", "GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"] = "GET"
     responses: Sequence[Response] | None = None
-    repeat: bool | int = True
-    _call_count: int = 0
-    _all_calls_as_expected: bool = True
-    _request_iterator: Generator[Response] | None = None
+    repeat: int | None = True
+    call_count: int = 0
 
     def get_url(self) -> str | re.Pattern[str]:
         if self.url_pattern is not None:
@@ -70,25 +71,44 @@ class Endpoint(Response):
             return re.compile(r"https?:.*")
         return self.url
 
-    @property
-    def call_count(self) -> int:
-        return self._call_count
+
+class EndpointRuntimeEvaluator:
+    def __init__(self, endpoint: Endpoint, repeat_count: int = 0):
+        self.endpoint = endpoint
+        self.repeat_count = repeat_count
+        self._repetitions = 0
+        self._request_iterator = self._get_request_iterator()
 
     def _advance_response(self, url: str) -> Response:
-        self._call_count += 1
+        self.endpoint.call_count += 1
         if self._request_iterator is None:
             self._request_iterator = self._get_request_iterator()
         try:
             response = next(self._request_iterator)
         except StopIteration:
-            raise AssertionError(f"Unexpected call to url {url!r}.")
+            if self._repetitions < self.repeat_count:
+                self._repetitions += 1
+                self._request_iterator = self._get_request_iterator()
+                response = next(self._request_iterator)
+            else:
+                raise AssertionError(f"Unexpected call to url {url!r}.")
         return response
+
+    def _get_request_iterator(self) -> Generator[Response]:
+        if self.endpoint.responses is None:
+            if isinstance(self.endpoint.repeat, int):
+                yield from [self.endpoint] * self.endpoint.repeat
+            else:
+                yield self.endpoint
+        else:
+            for res in self.endpoint.responses:
+                yield res
 
     def aiohttp_callback(
         self, url: str, json: FieldValue = None, **_kwargs: Any
     ) -> aiointercept.CallbackResult:
         response = self._advance_response(url)
-        if response.expected_request_json is not MISSING and json != self.expected_request_json:
+        if response.expected_request_json is not MISSING and json != response.expected_request_json:
             raise AssertionError(
                 f"On call to url {url!r} a json request body mismatch:\n"
                 f"Expected:\n{response.expected_request_json!r}\n"
@@ -98,7 +118,7 @@ class Endpoint(Response):
             status=response.status,
             reason=response.reason,
             body=response.get_body() or "",
-            headers=response.headers,
+            headers=response.get_header(),
             content_type=response.get_content_type(),
         )
 
@@ -106,7 +126,7 @@ class Endpoint(Response):
         response = self._advance_response(request.url)
         if (
             response.expected_request_json is not MISSING
-            and json.loads(request.body) != self.expected_request_json
+            and json.loads(request.body) != response.expected_request_json
         ):
             raise AssertionError(
                 f"On call to url {request.url!r} a json request body mismatch:\n"
@@ -114,19 +134,6 @@ class Endpoint(Response):
                 f"Result:\n{request.body}"
             )
         return response.status, response.get_header(), response.get_body()
-
-    def _get_request_iterator(self) -> Generator[Response]:
-        if self.responses is None:
-            if self.repeat is True:
-                while True:
-                    yield self
-            elif isinstance(self.repeat, int):
-                yield from [self] * self.repeat
-            else:
-                yield self
-        else:
-            for res in self.responses:
-                yield res
 
 
 @define(kw_only=True, slots=True)

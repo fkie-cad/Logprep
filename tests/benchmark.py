@@ -1,6 +1,15 @@
 import csv
 from typing import ClassVar
 
+from attrs import define
+
+
+@define(kw_only=True, frozen=True)
+class BenchmarkSettings:
+    in_benchmark: bool
+    output_file: str
+    iteration_count: int
+
 
 class BenchmarkEntry:
     def __init__(self, processor: str, name: str, mode: str, meassures_ns: list[int]):

@@ -38,12 +38,12 @@ from logprep.registry import Registry
 from logprep.util.defaults import ENV_NAME_LOGPREP_GETTER_CONFIG
 from logprep.util.getter import RefreshableGetter
 from logprep.util.helper import MISSING
-from tests.benchmark import Benchmark
+from tests.benchmark import Benchmark, BenchmarkSettings
 from tests.unit.ng.processor.base import (
     BaseProcessorTestCase as NgBaseProcessorTestCase,
 )
 from tests.unit.processor.base import BaseProcessorTestCase
-from tests.utils import Endpoint, File
+from tests.utils import Endpoint, EndpointRuntimeEvaluator, File
 
 
 @pytest.fixture(autouse=True)
@@ -117,7 +117,10 @@ def cleanup_child_processes():
 
 @pytest.fixture
 async def provision_context(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pytestconfig: pytest.Config
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    pytestconfig: pytest.Config,
+    benchmark_settings: BenchmarkSettings,
 ) -> AsyncGenerator[Callable[[Any], None], None]:
     """Provision file and HTTP mocks for sync requests and async aiohttp clients."""
     project_root = pytestconfig.rootpath
@@ -134,17 +137,23 @@ async def provision_context(
                 for entry in item:
                     has_files |= _apply_provision_element(entry)
             elif isinstance(item, Endpoint):
+                evaluator = EndpointRuntimeEvaluator(
+                    item,
+                    repeat_count=(
+                        benchmark_settings.iteration_count if benchmark_settings.in_benchmark else 0
+                    ),
+                )
                 mocked_aiohttp.add(
                     item.get_url(),
                     method=item.method,
                     repeat=True,
-                    callback=item.aiohttp_callback,
+                    callback=evaluator.aiohttp_callback,
                 )
 
                 mocked_responses.add_callback(
                     method=item.method,
                     url=item.get_url(),
-                    callback=item.responses_callback,
+                    callback=evaluator.responses_callback,
                 )
 
             elif isinstance(item, File):
@@ -266,17 +275,45 @@ def _get_benchmark_key(item) -> tuple[str, str] | None:
     return parent_class.CONFIG.get("type", "???"), match[1]
 
 
+PROCESSOR_BENCHMARKS_FLAG = "--processor-benchmark"
+BENCHMARK_OUTPUT_FLAG = "--benchmark-output"
+BENCHMARK_ITERATIONS_FLAG = "--benchmark-iterations"
+
+
 def pytest_addoption(parser):
     parser.addoption(
-        "--processor-benchmark",
+        PROCESSOR_BENCHMARKS_FLAG,
         action="store_true",
-        help="perform processor benchmark tests",
+        help="Perform processor benchmark tests",
+    )
+    parser.addoption(
+        BENCHMARK_OUTPUT_FLAG,
+        action="store",
+        default="benchmark.csv",
+        help="Output file for processor benchmarks",
+    )
+    parser.addoption(
+        BENCHMARK_ITERATIONS_FLAG,
+        action="store",
+        type=int,
+        default=1000,
+        help="The nuber of iterations for processor benchmarks",
+    )
+
+
+@pytest.fixture(scope="session")
+def benchmark_settings(pytestconfig):
+
+    return BenchmarkSettings(
+        in_benchmark=pytestconfig.getoption(PROCESSOR_BENCHMARKS_FLAG),
+        output_file=pytestconfig.getoption(BENCHMARK_OUTPUT_FLAG),
+        iteration_count=pytestconfig.getoption(BENCHMARK_ITERATIONS_FLAG),
     )
 
 
 @pytest.hookimpl()
 def pytest_collection_modifyitems(session, config, items):
-    if not config.getoption("--processor-benchmark"):
+    if not config.getoption(PROCESSOR_BENCHMARKS_FLAG):
         return
     for item in items:
         if _get_benchmark_key(item) is None:
@@ -286,16 +323,17 @@ def pytest_collection_modifyitems(session, config, items):
 
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_call(item):
-    if not item.session.config.getoption("--processor-benchmark"):
+    if not item.session.config.getoption(PROCESSOR_BENCHMARKS_FLAG):
         return (yield)
     processor, test_id = _get_benchmark_key(item)
     test_self = item.obj.__self__
     assert isinstance(test_self, (BaseProcessorTestCase, NgBaseProcessorTestCase))
     if_async = isinstance(test_self, NgBaseProcessorTestCase)
     original_apply_rules = test_self.object._apply_rules
+    iter_count = item.session.config.getoption(BENCHMARK_ITERATIONS_FLAG)
 
     def _apply_rules_wrapper(event, rule):
-        event_copies = [deepcopy(event) for _ in range(1000)]
+        event_copies = [deepcopy(event) for _ in range(iter_count)]
         meassures_ns = []
         result_copy = deepcopy(test_self.object.result)
         gc.disable()
@@ -314,7 +352,7 @@ def pytest_runtest_call(item):
         original_apply_rules(event, rule)
 
     async def _apply_rules_wrapper_async(event, rule):
-        event_copies = [deepcopy(event) for _ in range(1000)]
+        event_copies = [deepcopy(event) for _ in range(iter_count)]
         meassures_ns = []
         gc.disable()
         try:
@@ -342,6 +380,7 @@ def pytest_runtest_call(item):
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_sessionfinish(session, exitstatus):
-    if not session.config.getoption("--processor-benchmark"):
+    if not session.config.getoption(PROCESSOR_BENCHMARKS_FLAG):
         return
-    Benchmark.write_csv_file("benchmarks.csv")
+    output_file = session.config.getoption(BENCHMARK_OUTPUT_FLAG)
+    Benchmark.write_csv_file(output_file)
