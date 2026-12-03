@@ -32,7 +32,7 @@
         {%- endfor -%}
     {%- elif context -%}
         {%- for spec in context -%}
-            {%- if spec.path is defined -%}
+            {%- if spec is file -%}
                 {#- File context -#}
                 {%- if spec.content is defined and spec.content is not none -%}
                     {%- if spec.content is string -%}
@@ -43,7 +43,7 @@
                 {%- elif spec.source_path is defined and spec.source_path is not none -%}
                     {{ block("Source file for ``" ~ spec.path ~ "``", "text", spec.source_path) }}{{ "\n\n" }}
                 {%- endif -%}
-            {%- elif spec.url is defined -%}
+            {%- elif spec is endpoint -%}
                 {#- Endpoint context -#}
                 {{ block("Endpoint", "yaml", {
                     "method": spec.method,
