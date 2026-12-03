@@ -1,25 +1,25 @@
 .. -*- mode: rst -*-
 
 {% macro block(label, lang, code) -%}
-{%- if lang == "yaml" -%}
-    {%- set formatted = code | yaml_pretty -%}
-{%- elif lang == "json" -%}
-    {%- set formatted = code | json_pretty -%}
-{%- else -%}
-    {%- set formatted = code | string -%}
-{%- endif -%}
+    {%- if lang == "yaml" -%}
+        {%- set formatted = code | yaml_pretty -%}
+    {%- elif lang == "json" -%}
+        {%- set formatted = code | json_pretty -%}
+    {%- else -%}
+        {%- set formatted = code | string -%}
+    {%- endif -%}
 .. code-block:: {{ lang }}
    :caption: {{ label }}
 
-{{ formatted | indent(width=3, first=true) }}
+   {{ formatted | indent(width=3) }}
 {%- endmacro %}
 
 {% macro events(before, after) -%}
 .. container:: side-by-side
 
-{{ block("Event before processing", "json", before) | indent(width=3, first=true) }}
+   {{ block("Event before processing", "json", before) | indent(width=3) }}
 
-{{ block("Event after processing", "json", after) | indent(width=3, first=true) }}
+   {{ block("Event after processing", "json", after) | indent(width=3) }}
 {%- endmacro %}
 
 {% macro render_context(context) -%}
@@ -76,14 +76,14 @@
    :open:
 {%- endif %}
 
-{{ block("Rule configuration", "yaml", rule) | indent(width=3, first=true) }}
+   {{ block("Rule configuration", "yaml", rule) | indent(width=3) }}
 
 {% set rendered_context = render_context(context) | trim -%}
 {% if rendered_context %}
-{{ rendered_context | indent(width=3, first=true) }}
+   {{ rendered_context | indent(width=3) }}
 {% endif %}
 
-{{ events(before, after) | indent(width=3, first=true) }}
+   {{ events(before, after) | indent(width=3) }}
 {%- endmacro %}
 
 {% macro case_from_item(item, is_open) -%}
@@ -147,7 +147,6 @@
 .. dropdown:: Additional examples
    :icon: list-unordered
 
-{% for item in extra -%}
-{{ case_from_item(item, false) | indent(width=3, first=true) }}{{ "\n\n" }}
+{% for item in extra %}   {{ case_from_item(item, false) | indent(width=3) }}{{ "\n\n" }}
 {%- endfor -%}
 {%- endif %}
