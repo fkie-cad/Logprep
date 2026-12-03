@@ -2,12 +2,12 @@
 # pylint: disable=no-member
 # pylint: disable=protected-access
 # pylint: disable=too-many-statements
-import copy
 import hashlib
 import os
 import re
 import shutil
 import tempfile
+from copy import deepcopy
 from pathlib import Path
 from unittest import mock
 
@@ -15,7 +15,8 @@ import pytest
 import responses
 from geoip2.errors import AddressNotFoundError
 
-from logprep.factory import Factory
+from logprep.abc.processor import Processor
+from tests.conftest import ProcessorFailureTestCase, ProcessorTestCase, to_pytest_params
 from tests.unit.processor.base import BaseProcessorTestCase
 
 
@@ -83,125 +84,137 @@ class ReaderMock(mock.MagicMock):
         return mock.MagicMock()
 
 
-class TestGeoipEnricher(BaseProcessorTestCase):
-    mocks = {"geoip2.database.Reader": {"new": ReaderMock()}}
-
-    CONFIG = {
-        "type": "geoip_enricher",
-        "rules": ["tests/testdata/unit/geoip_enricher/rules"],
-        "db_path": "tests/testdata/mock_external/MockGeoLite2-City.mmdb",
-        "tree_config": "tests/testdata/unit/shared_data/tree_config.json",
-    }
-
-    def test_geoip_data_added(self):
-        document = {"client": {"ip": "1.2.3.4"}}
-
-        self.object.process(document)
-
-        assert document.get("geoip")
-
-    def test_geoip_data_added_not_exists(self):
-        document = {"client": {"ip": "127.0.0.1"}}
-
-        self.object.process(document)
-
-        assert document.get("geoip") is None
-
-    def test_no_geoip_data_added_if_source_field_is_none(self):
-        document = {"client": {"ip": None}}
-        self.object.process(document)
-        assert document.get("geoip") is None
-
-    def test_source_field_is_none_emits_missing_fields_warning(self):
-        document = {"client": {"ip": None}}
-        expected = {"client": {"ip": None}, "tags": ["_geoip_enricher_missing_field_warning"]}
-        self.object.process(document)
-        assert document == expected
-        assert len(self.object.result.warnings) == 1
-        assert re.match(
-            r".*missing source_fields: \['client\.ip'].*", str(self.object.result.warnings[0])
-        )
-
-    def test_nothing_to_enrich(self):
-        document = {"something": {"something": "1.2.3.4"}}
-
-        self.object.process(document)
-        assert "geoip" not in document
-
-    def test_geoip_data_added_not_valid(self):
-        document = {"client": {"ip": "333.333.333.333"}}
-
-        self.object.process(document)
-
-        assert document.get("geoip") is None
-
-    def test_enrich_an_event_geoip(self):
-        document = {"client": {"ip": "8.8.8.8"}}
-
-        self.object.process(document)
-
-        geoip = document.get("geoip")
-        assert isinstance(geoip, dict)
-        assert geoip.get("type") == "Feature"
-        assert isinstance(geoip.get("geometry"), dict)
-        assert geoip["geometry"].get("type") == "Point"
-        assert isinstance(geoip["geometry"].get("coordinates"), list)
-        assert geoip["geometry"]["coordinates"][0] == 1.1
-        assert geoip["geometry"]["coordinates"][1] == 2.2
-        assert isinstance(geoip.get("properties"), dict)
-        assert geoip["properties"].get("continent") == "MyContinent"
-        assert geoip["properties"].get("country") == "MyCountry"
-        assert geoip["properties"].get("accuracy_radius") == 1337
-
-    def test_enrich_an_event_geoip_with_existing_differing_geoip(self):
-        document = {"client": {"ip": "8.8.8.8"}, "geoip": {"type": "Feature"}}
-        result = self.object.process(document)
-        assert len(result.warnings) == 1
-        assert re.match(".*FieldExistsWarning.*geoip.type", str(result.warnings[0]))
-
-    def test_configured_dotted_output_field(self):
-        document = {"source": {"ip": "8.8.8.8"}}
-
-        self.object.process(document)
-        assert document.get("source", {}).get("geo", {}).get("ip") is not None
-
-    def test_delete_source_field(self):
-        document = {
-            "client": {"ip": "8.8.8.8", "other_key": "I am here to keep client field alive"}
-        }
-        rule_dict = {
+example_test_cases: list[ProcessorTestCase] = [
+    ProcessorTestCase(
+        id="enrich_an_event_geoip",
+        rule={
+            "filter": "client",
+            "geoip_enricher": {"source_fields": ["client.ip"]},
+            "description": "Enrich an IP address with GeoIP data.",
+        },
+        event={"client": {"ip": "8.8.8.8"}},
+        expected={
+            "client": {"ip": "8.8.8.8"},
+            "geoip": {
+                "type": "Feature",
+                "geometry": {"type": "Point", "coordinates": [1.1, 2.2]},
+                "properties": {
+                    "accuracy_radius": 1337,
+                    "continent": "MyContinent",
+                    "continent_code": "MCT",
+                    "country": "MyCountry",
+                    "country_iso_code": "MCR",
+                    "city": "MyCity",
+                    "postal_code": "2342",
+                    "subdivision": "MySubdivision",
+                    "time_zone": "Europe/Berlin",
+                },
+            },
+        },
+    ),
+    ProcessorTestCase(
+        id="configured_dotted_output_field",
+        rule={
+            "filter": "source",
+            "geoip_enricher": {"source_fields": ["source.ip"], "target_field": "source.geo.ip"},
+            "description": "Write GeoIP data to a nested target field.",
+        },
+        event={"source": {"ip": "8.8.8.8"}},
+        expected={
+            "source": {
+                "ip": "8.8.8.8",
+                "geo": {
+                    "ip": {
+                        "type": "Feature",
+                        "geometry": {"type": "Point", "coordinates": [1.1, 2.2]},
+                        "properties": {
+                            "accuracy_radius": 1337,
+                            "continent": "MyContinent",
+                            "continent_code": "MCT",
+                            "country": "MyCountry",
+                            "country_iso_code": "MCR",
+                            "city": "MyCity",
+                            "postal_code": "2342",
+                            "subdivision": "MySubdivision",
+                            "time_zone": "Europe/Berlin",
+                        },
+                    },
+                },
+            },
+        },
+    ),
+    ProcessorTestCase(
+        id="delete_source_field",
+        rule={
             "filter": "client",
             "geoip_enricher": {
                 "source_fields": ["client.ip"],
                 "target_field": "source.geo.ip",
                 "delete_source_fields": True,
             },
-            "description": "",
-        }
-        self._load_rule(rule_dict)
-        self.object.process(document)
-        assert "client" in document
-        assert "ip" not in document.get("client")
-
-    def test_overwrite_target_field(self):
-        document = {"client": {"ip": "8.8.8.8"}}
-        rule_dict = {
+            "description": "Delete the source field after enrichment.",
+        },
+        event={
+            "client": {"ip": "8.8.8.8", "other_key": "I am here to keep client field alive"},
+        },
+        expected={
+            "client": {"other_key": "I am here to keep client field alive"},
+            "source": {
+                "geo": {
+                    "ip": {
+                        "type": "Feature",
+                        "geometry": {"type": "Point", "coordinates": [1.1, 2.2]},
+                        "properties": {
+                            "accuracy_radius": 1337,
+                            "continent": "MyContinent",
+                            "continent_code": "MCT",
+                            "country": "MyCountry",
+                            "country_iso_code": "MCR",
+                            "city": "MyCity",
+                            "postal_code": "2342",
+                            "subdivision": "MySubdivision",
+                            "time_zone": "Europe/Berlin",
+                        },
+                    },
+                },
+            },
+        },
+    ),
+    ProcessorTestCase(
+        id="overwrite_target_field",
+        rule={
             "filter": "client",
             "geoip_enricher": {
                 "source_fields": ["client.ip"],
                 "target_field": "client.ip",
                 "overwrite_target": True,
             },
-            "description": "",
-        }
-        self._load_rule(rule_dict)
-        self.object.process(document)
-        assert "client" in document
-        assert document.get("client").get("ip").get("type") is not None
-
-    def test_specify_all_target_sub_fields(self):
-        document = {"client": {"ip": "8.8.8.8"}}
-        rule_dict = {
+            "description": "Overwrite the source field with GeoIP data.",
+        },
+        event={"client": {"ip": "8.8.8.8"}},
+        expected={
+            "client": {
+                "ip": {
+                    "type": "Feature",
+                    "geometry": {"type": "Point", "coordinates": [1.1, 2.2]},
+                    "properties": {
+                        "accuracy_radius": 1337,
+                        "continent": "MyContinent",
+                        "continent_code": "MCT",
+                        "country": "MyCountry",
+                        "country_iso_code": "MCR",
+                        "city": "MyCity",
+                        "postal_code": "2342",
+                        "subdivision": "MySubdivision",
+                        "time_zone": "Europe/Berlin",
+                    },
+                },
+            },
+        },
+    ),
+    ProcessorTestCase(
+        id="specify_all_target_sub_fields",
+        rule={
             "filter": "client",
             "geoip_enricher": {
                 "source_fields": ["client.ip"],
@@ -221,11 +234,10 @@ class TestGeoipEnricher(BaseProcessorTestCase):
                     "properties.country_iso_code": "client.custom_output.country_iso_code",
                 },
             },
-            "description": "",
-        }
-        self._load_rule(rule_dict)
-        self.object.process(document)
-        expected_event = {
+            "description": "Map all GeoIP subfields to custom target fields.",
+        },
+        event={"client": {"ip": "8.8.8.8"}},
+        expected={
             "client": {
                 "custom_output": {
                     "type": "Feature",
@@ -242,14 +254,12 @@ class TestGeoipEnricher(BaseProcessorTestCase):
                     "timezone": "Europe/Berlin",
                 },
                 "ip": "8.8.8.8",
-            }
-        }
-        assert document == expected_event
-        assert document.get("client", {}).get("default_output") is None
-
-    def test_specify_some_target_sub_fields(self):
-        document = {"client": {"ip": "8.8.8.8"}}
-        rule_dict = {
+            },
+        },
+    ),
+    ProcessorTestCase(
+        id="specify_some_target_sub_fields",
+        rule={
             "filter": "client",
             "geoip_enricher": {
                 "source_fields": ["client.ip"],
@@ -261,11 +271,10 @@ class TestGeoipEnricher(BaseProcessorTestCase):
                     "properties.continent_code": "client.custom_output.continent_code",
                 },
             },
-            "description": "",
-        }
-        self._load_rule(rule_dict)
-        self.object.process(document)
-        expected_event = {
+            "description": "Map selected GeoIP subfields to custom target fields.",
+        },
+        event={"client": {"ip": "8.8.8.8"}},
+        expected={
             "client": {
                 "custom_output": {
                     "accuracy": 1337,
@@ -286,12 +295,96 @@ class TestGeoipEnricher(BaseProcessorTestCase):
                     "type": "Feature",
                 },
                 "ip": "8.8.8.8",
-            }
-        }
-        assert document == expected_event
+            },
+        },
+    ),
+]
 
-    def test_specify_unknown_target_sub_fields(self):
-        rule_dict = {
+
+test_cases: list[ProcessorTestCase] = [
+    *example_test_cases,
+    ProcessorTestCase(
+        id="geoip_data_added_not_exists",
+        rule={
+            "filter": "client",
+            "geoip_enricher": {"source_fields": ["client.ip"]},
+            "description": "",
+        },
+        event={"client": {"ip": "127.0.0.1"}},
+        expected={"client": {"ip": "127.0.0.1"}},
+    ),
+    ProcessorTestCase(
+        id="no_geoip_data_added_if_source_field_is_none",
+        rule={
+            "filter": "client",
+            "geoip_enricher": {"source_fields": ["client.ip"]},
+            "description": "",
+        },
+        event={"client": {"ip": None}},
+        expected={"client": {"ip": None}, "tags": ["_geoip_enricher_missing_field_warning"]},
+    ),
+    ProcessorTestCase(
+        id="nothing_to_enrich",
+        rule={
+            "filter": "client",
+            "geoip_enricher": {"source_fields": ["client.ip"]},
+            "description": "",
+        },
+        event={"something": {"something": "1.2.3.4"}},
+        expected={"something": {"something": "1.2.3.4"}},
+    ),
+    ProcessorTestCase(
+        id="geoip_data_added_not_valid",
+        rule={
+            "filter": "client",
+            "geoip_enricher": {"source_fields": ["client.ip"]},
+            "description": "",
+        },
+        event={"client": {"ip": "333.333.333.333"}},
+        expected={"client": {"ip": "333.333.333.333"}},
+    ),
+    ProcessorTestCase(
+        id="geoip_db_returns_only_limited_data_without_missing_coordinates",
+        rule={
+            "filter": "client",
+            "geoip_enricher": {"source_fields": ["client.ip"]},
+            "description": "",
+        },
+        event={"client": {"ip": "13.21.21.37"}},
+        expected={
+            "client": {"ip": "13.21.21.37"},
+            "geoip": {
+                "geometry": {"coordinates": [1.1, 2.2], "type": "Point"},
+                "properties": {"accuracy_radius": 1337},
+                "type": "Feature",
+            },
+        },
+    ),
+] + [
+    ProcessorTestCase(
+        id=f"geoip_db_returns_only_limited_data_with_missing_coordinates-{source_ip}",
+        rule={
+            "filter": "client",
+            "geoip_enricher": {"source_fields": ["client.ip"]},
+            "description": "",
+        },
+        event={"client": {"ip": source_ip}},
+        expected={
+            "client": {"ip": source_ip},
+            "geoip": {
+                "properties": {"accuracy_radius": 1337},
+                "type": "Feature",
+            },
+        },
+    )
+    for source_ip in ["55.55.55.51", "55.55.55.52", "55.55.55.53"]
+]
+
+
+failure_test_cases: list[ProcessorFailureTestCase] = [
+    ProcessorFailureTestCase(
+        id="specify_unknown_target_sub_fields",
+        rule={
             "filter": "client",
             "geoip_enricher": {
                 "source_fields": ["client.ip"],
@@ -301,54 +394,75 @@ class TestGeoipEnricher(BaseProcessorTestCase):
                 },
             },
             "description": "",
-        }
-        with pytest.raises(ValueError, match=r"\'customize_target_subfields\' must be in"):
-            self._load_rule(rule_dict)
+        },
+        event={},
+        expected={},
+        error_message=r"'customize_target_subfields' must be in",
+    ),
+]
 
-    def test_geoip_db_returns_only_limited_data_without_missing_coordinates(self):
-        document = {"client": {"ip": "13.21.21.37"}}
-        rule_dict = {
-            "filter": "client",
-            "geoip_enricher": {
-                "source_fields": ["client.ip"],
-            },
-            "description": "",
-        }
-        self._load_rule(rule_dict)
-        self.object.process(document)
-        expected_event = {
-            "client": {"ip": "13.21.21.37"},
-            "geoip": {
-                "geometry": {"coordinates": [1.1, 2.2], "type": "Point"},
-                "properties": {"accuracy_radius": 1337},
-                "type": "Feature",
-            },
-        }
-        assert document == expected_event
 
-    @pytest.mark.parametrize(
-        "source_ip",
-        ["55.55.55.51", "55.55.55.52", "55.55.55.53"],
-    )
-    def test_geoip_db_returns_only_limited_data_with_missing_coordinates(self, source_ip):
-        document = {"client": {"ip": source_ip}}
-        rule_dict = {
-            "filter": "client",
-            "geoip_enricher": {
-                "source_fields": ["client.ip"],
-            },
-            "description": "",
-        }
-        self._load_rule(rule_dict)
-        self.object.process(document)
-        expected_event = {
-            "client": {"ip": source_ip},
-            "geoip": {
-                "properties": {"accuracy_radius": 1337},
-                "type": "Feature",
-            },
-        }
-        assert document == expected_event
+class TestGeoipEnricher(BaseProcessorTestCase):
+    mocks = {"geoip2.database.Reader": {"new": ReaderMock()}}
+
+    CONFIG = {
+        "type": "geoip_enricher",
+        "rules": ["tests/testdata/unit/geoip_enricher/rules"],
+        "db_path": "tests/testdata/mock_external/MockGeoLite2-City.mmdb",
+        "tree_config": "tests/testdata/unit/shared_data/tree_config.json",
+    }
+
+    @pytest.mark.parametrize("case", to_pytest_params(test_cases))
+    def test_testcases(self, case: ProcessorTestCase, provision_context):
+        provision_context(case.context)
+        config = deepcopy(self.CONFIG)
+        config["rules"] = [case.rule]
+        processor = self._create_test_instance(config={"geoip_enricher": config})
+        processor.setup()
+
+        assert isinstance(processor, Processor)
+        processor.process(case.event)
+
+        assert case.event == case.expected
+
+    @pytest.mark.parametrize("case", to_pytest_params(failure_test_cases))
+    def test_failure_testcases(self, case: ProcessorFailureTestCase, provision_context):
+        provision_context(case.context)
+        config = deepcopy(self.CONFIG)
+        config["rules"] = [case.rule]
+
+        with pytest.raises(ValueError, match=case.error_message):
+            processor = self._create_test_instance(config={"geoip_enricher": config})
+            processor.setup()
+
+    def test_geoip_data_added(self):
+        processor = self._create_test_instance()
+        processor.setup()
+        document = {"client": {"ip": "1.2.3.4"}}
+
+        processor.process(document)
+
+        assert document.get("geoip")
+
+    def test_source_field_is_none_emits_missing_fields_warning(self):
+        processor = self._create_test_instance()
+        processor.setup()
+        document = {"client": {"ip": None}}
+        expected = {"client": {"ip": None}, "tags": ["_geoip_enricher_missing_field_warning"]}
+        processor.process(document)
+        assert document == expected
+        assert len(processor.result.warnings) == 1
+        assert re.match(
+            r".*missing source_fields: \['client\.ip'].*", str(processor.result.warnings[0])
+        )
+
+    def test_enrich_an_event_geoip_with_existing_differing_geoip(self):
+        processor = self._create_test_instance()
+        processor.setup()
+        document = {"client": {"ip": "8.8.8.8"}, "geoip": {"type": "Feature"}}
+        result = processor.process(document)
+        assert len(result.warnings) == 1
+        assert re.match(".*FieldExistsWarning.*geoip.type", str(result.warnings[0]))
 
     @responses.activate
     def test_setup_downloads_geoip_database_if_not_exits(self):
@@ -357,16 +471,15 @@ class TestGeoipEnricher(BaseProcessorTestCase):
         db_path_content = db_path.read_bytes()
         expected_checksum = hashlib.md5(db_path_content).hexdigest()  # nosemgrep
         responses.add(responses.GET, geoip_database_path, db_path_content)
-        config = copy.deepcopy(self.CONFIG)
+        config = deepcopy(self.CONFIG)
         config["db_path"] = geoip_database_path
-        self.object = Factory.create({"geoip_enricher": config})
-        self.object.setup()
+        processor = self._create_test_instance(config={"geoip_enricher": config})
+        processor.setup()
         logprep_tmp_dir = Path(tempfile.gettempdir()) / "logprep"
-        downloaded_file = logprep_tmp_dir / f"{self.object.name}.mmdb"
+        downloaded_file = logprep_tmp_dir / f"{processor.name}.mmdb"
         assert downloaded_file.exists()
         downloaded_checksum = hashlib.md5(downloaded_file.read_bytes()).hexdigest()  # nosemgrep
         assert expected_checksum == downloaded_checksum
-        # delete testfile
         shutil.rmtree(logprep_tmp_dir)
 
     @responses.activate
@@ -375,17 +488,18 @@ class TestGeoipEnricher(BaseProcessorTestCase):
         new_content = "some content"
         responses.add(responses.GET, mmdb_file_path, new_content.encode("utf8"))
 
+        config = deepcopy(self.CONFIG)
+        config["db_path"] = mmdb_file_path
+        processor = self._create_test_instance(config={"geoip_enricher": config})
+
         logprep_tmp_dir = Path(tempfile.gettempdir()) / "logprep"
         os.makedirs(logprep_tmp_dir, exist_ok=True)
-        temporary_file = logprep_tmp_dir / f"{self.object.name}.mmdb"
+        temporary_file = logprep_tmp_dir / f"{processor.name}.mmdb"
 
         pre_existing_content = "file exists already"
         temporary_file.touch()
         temporary_file.write_bytes(pre_existing_content.encode("utf8"))
-        config = copy.deepcopy(self.CONFIG)
-        config["db_path"] = mmdb_file_path
-        self.object = Factory.create({"geoip_enricher": config})
-        self.object.setup()
+        processor.setup()
         assert temporary_file.exists()
         assert temporary_file.read_bytes().decode("utf8") == pre_existing_content
         assert temporary_file.read_bytes().decode("utf8") != new_content
