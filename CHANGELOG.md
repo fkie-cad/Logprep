@@ -1,10 +1,12 @@
 ## Upcoming Changes
-
 ### Breaking
 
 ### Features
 
 ### Improvements
+* ci: fix flaky kafka broker test
+
+### Bugfix
 
 ## 23.0.0
 ### Breaking
