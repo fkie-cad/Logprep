@@ -1,7 +1,9 @@
 # pylint: disable=missing-docstring
 # pylint: disable=protected-access
 import re
+import typing
 import uuid
+from copy import deepcopy
 from datetime import datetime, timezone
 from typing import Any
 from unittest import mock
@@ -10,14 +12,21 @@ import pytest
 
 from logprep.abc.processor import ProcessorResult
 from logprep.processor.base.exceptions import ProcessingCriticalError, ProcessingWarning
+from logprep.processor.selective_extractor.processor import SelectiveExtractor
 from logprep.processor.selective_extractor.rule import SelectiveExtractorRule
 from logprep.util.field_template import FieldTemplateFunctionError
-from tests.conftest import normalize_test_cases
+from logprep.util.helper import FieldValue
+from tests.conftest import (
+    File,
+    ProcessorFailureTestCase,
+    ProcessorTestCase,
+    to_pytest_params,
+)
 from tests.unit.processor.base import BaseProcessorTestCase
 
 example_test_cases = [
-    pytest.param(
-        {
+    ProcessorTestCase(
+        rule={
             "filter": "message",
             "selective_extractor": {
                 "source_fields": ["other.message", "not.exists", "message"],
@@ -25,24 +34,24 @@ example_test_cases = [
                 "ignore_missing_fields": False,
             },
         },
-        {"message": "test_message", "other": {"message": "my message value"}},
-        {},
+        event={"message": "test_message", "other": {"message": "my message value"}},
+        expected={},
         id="test process extracts dotted fields and complains on missing fields",
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        rule={
             "filter": "message",
             "selective_extractor": {
                 "event_template": {"value": "foo", "status": "SUCCESS"},
                 "outputs": [{"opensearch": "index"}],
             },
         },
-        {"message": "test_message"},
-        {"value": "foo", "status": "SUCCESS"},
+        event={"message": "test_message"},
+        expected={"value": "foo", "status": "SUCCESS"},
         id="event template creates an extra event from constant values",
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        rule={
             "filter": "message",
             "selective_extractor": {
                 "event_template": {
@@ -54,12 +63,12 @@ example_test_cases = [
                 "outputs": [{"opensearch": "index"}],
             },
         },
-        {"message": "test_message", "other": {"message": "my message value"}},
-        {"content": {"message": "test_message", "other_message": "my message value"}},
+        event={"message": "test_message", "other": {"message": "my message value"}},
+        expected={"content": {"message": "test_message", "other_message": "my message value"}},
         id="event template substitutes field values and dotted field values",
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        rule={
             "filter": "list_update",
             "selective_extractor": {
                 "event_template": {
@@ -80,14 +89,14 @@ example_test_cases = [
                 "outputs": [{"opensearch": "list-updates"}],
             },
         },
-        {
+        event={
             "list_update": True,
             "@timestamp": "2026-09-28T10:00:00Z",
             "set": "my_subset",
             "key": "my_key",
             "value": 42,
         },
-        {
+        expected={
             "@timestamp": "2026-09-28T10:00:00Z",
             "status": "NEW",
             "list_name": "some_list_name",
@@ -96,8 +105,8 @@ example_test_cases = [
         },
         id="event template creates a nested extra event and preserves value types with key substitution",
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        rule={
             "filter": "list_update",
             "selective_extractor": {
                 "event_template": {
@@ -126,7 +135,7 @@ example_test_cases = [
                 "outputs": [{"opensearch": "list-updates"}],
             },
         },
-        {
+        event={
             "list_update": True,
             "@timestamp": "2026-09-28T10:00:00Z",
             "set": "my_subset",
@@ -138,7 +147,7 @@ example_test_cases = [
             "int_value": 42,
             "default_ttl": 12345,
         },
-        {
+        expected={
             "@timestamp": "2026-09-28T10:00:00Z",
             "status": "NEW",
             "list_name": "some_list_name",
@@ -152,6 +161,39 @@ example_test_cases = [
             },
         },
         id="event template creates a nested extra event and converts selected values to string with key substitution",
+    ),
+    ProcessorTestCase(
+        id="test_process_returns_extracted_fields",
+        rule={
+            "filter": "message",
+            "selective_extractor": {
+                "source_fields": ["message"],
+                "outputs": [{"opensearch": "index"}],
+            },
+        },
+        event={"message": "test_message", "other": "field"},
+        expected={"message": "test_message", "other": "field"},
+        expected_extras=[
+            ({"message": "test_message"}, [("opensearch", "index")]),
+        ],
+    ),
+    ProcessorTestCase(
+        id="test_process_extracts_dotted_fields",
+        rule={
+            "filter": "message",
+            "selective_extractor": {
+                "source_fields": ["other.message", "message"],
+                "outputs": [{"opensearch": "index"}],
+            },
+        },
+        event={"message": "test_message", "other": {"message": "my message value"}},
+        expected={"message": "test_message", "other": {"message": "my message value"}},
+        expected_extras=[
+            (
+                {"message": "test_message", "other": {"message": "my message value"}},
+                [("opensearch", "index")],
+            ),
+        ],
     ),
 ]
 
@@ -178,10 +220,10 @@ missing_field_selections: list[tuple[str, dict[str, Any]]] = [
     ("template key", {"event_template": {"${source_event.missing}": 42}}),
 ]
 
-test_cases = normalize_test_cases(
+test_cases = [
     *example_test_cases,
-    pytest.param(
-        {
+    ProcessorTestCase(
+        rule={
             "filter": "condition",
             "description": "Literal ${source_event.value}",
             "selective_extractor": {
@@ -197,8 +239,8 @@ test_cases = normalize_test_cases(
                 "outputs": [{"opensearch": "index"}],
             },
         },
-        {"condition": True, "value": 7, "rule": {"id": "source-rule"}},
-        {
+        event={"condition": True, "value": 7, "rule": {"id": "source-rule"}},
+        expected={
             "audit": {
                 "description": "Literal ${source_event.value}",
                 "filter": "condition: *",
@@ -208,8 +250,8 @@ test_cases = normalize_test_cases(
         },
         id="event template combines rule metadata and source values without reinterpreting metadata",
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        rule={
             "filter": "condition",
             "selective_extractor": {
                 "id": 42,
@@ -220,12 +262,12 @@ test_cases = normalize_test_cases(
                 "outputs": [{"opensearch": "index"}],
             },
         },
-        {"condition": True},
-        {"rule_id": "42", "description": ""},
+        event={"condition": True},
+        expected={"rule_id": "42", "description": ""},
         id="event template exposes numeric rule id as string and default description",
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        rule={
             "filter": "message",
             "selective_extractor": {
                 "source_fields": ["other.message", "message", "not.exists"],
@@ -233,16 +275,16 @@ test_cases = normalize_test_cases(
                 "ignore_missing_fields": True,
             },
         },
-        {"message": "test_message", "other": {"message": "my message value"}},
-        {
+        event={"message": "test_message", "other": {"message": "my message value"}},
+        expected={
             "message": "test_message",
             "other": {"message": "my message value"},
             "tags": ["_selective_extractor_missing_field_warning"],
         },
         id="test process extracts dotted fields and ignores missing fields",
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        rule={
             "filter": "condition",
             "selective_extractor": {
                 "event_template": {
@@ -256,7 +298,7 @@ test_cases = normalize_test_cases(
                 "outputs": [{"opensearch": "index"}],
             },
         },
-        {
+        event={
             "condition": True,
             "integer": 42,
             "float": 3.5,
@@ -265,7 +307,7 @@ test_cases = normalize_test_cases(
             "mapping": {"key": "value"},
             "list": [1, 2, 3],
         },
-        {
+        expected={
             "integer": 42,
             "float": 3.5,
             "boolean": True,
@@ -275,8 +317,8 @@ test_cases = normalize_test_cases(
         },
         id="event template preserves substituted field value types",
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        rule={
             "filter": "condition",
             "selective_extractor": {
                 "event_template": {
@@ -288,12 +330,12 @@ test_cases = normalize_test_cases(
                 "outputs": [{"opensearch": "index"}],
             },
         },
-        {"condition": True, "integer": 42, "float": 3.5, "string": "foo", "boolean": True},
-        {"integer": "42", "float": "3.5", "string": "foo", "boolean": True},
+        event={"condition": True, "integer": 42, "float": 3.5, "string": "foo", "boolean": True},
+        expected={"integer": "42", "float": "3.5", "string": "foo", "boolean": True},
         id="event template converts explicitly selected values to strings",
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        rule={
             "filter": "condition",
             "selective_extractor": {
                 "event_template": {
@@ -303,18 +345,18 @@ test_cases = normalize_test_cases(
                 "outputs": [{"opensearch": "index"}],
             },
         },
-        {
+        event={
             "condition": True,
             "value": 42,
         },
-        {
+        expected={
             "original": 42,
             "converted": "42",
         },
         id="event template converts individual placeholders using str modifier",
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        rule={
             "filter": "condition",
             "selective_extractor": {
                 "event_template": {
@@ -326,8 +368,8 @@ test_cases = normalize_test_cases(
                 "outputs": [{"opensearch": "index"}],
             },
         },
-        {"condition": True, "value": 42},
-        {
+        event={"condition": True, "value": 42},
+        expected={
             "escaped_placeholder": "${source_event.value}",
             "escaped_modifier": "${source_event.value|unknown}",
             "escaped_dollar": "$",
@@ -335,68 +377,68 @@ test_cases = normalize_test_cases(
         },
         id="event template supports escaping",
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        rule={
             "filter": "condition",
             "selective_extractor": {
                 "event_template": {"value": "${source_event.value}"},
                 "outputs": [{"opensearch": "index"}],
             },
         },
-        {"condition": True, "value": None},
-        {"value": None},
+        event={"condition": True, "value": None},
+        expected={"value": None},
         id="event template preserves None/null values",
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        rule={
             "filter": "condition",
             "selective_extractor": {
                 "event_template": {"mapping": "${source_event.mapping|str}"},
                 "outputs": [{"opensearch": "index"}],
             },
         },
-        {"condition": True, "mapping": {"key": "value"}},
-        {"mapping": "{'key': 'value'}"},
+        event={"condition": True, "mapping": {"key": "value"}},
+        expected={"mapping": "{'key': 'value'}"},
         id="event template converts mappings to strings",
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        rule={
             "filter": "condition",
             "selective_extractor": {
                 "event_template": {"values": "${source_event.values|str}"},
                 "outputs": [{"opensearch": "index"}],
             },
         },
-        {"condition": True, "values": [1, 2, 3]},
-        {"values": "[1, 2, 3]"},
+        event={"condition": True, "values": [1, 2, 3]},
+        expected={"values": "[1, 2, 3]"},
         id="event template converts lists to strings",
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        rule={
             "filter": "condition",
             "selective_extractor": {
                 "event_template": {"value": "${source_event.value|str}"},
                 "outputs": [{"opensearch": "index"}],
             },
         },
-        {"condition": True, "value": None},
-        {"value": "None"},
+        event={"condition": True, "value": None},
+        expected={"value": "None"},
         id="event template converts None to string",
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        rule={
             "filter": "condition",
             "selective_extractor": {
                 "event_template": {},
                 "outputs": [{"opensearch": "index"}],
             },
         },
-        {"condition": True},
-        {},
+        event={"condition": True},
+        expected={},
         id="empty event template emits no extra event",
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        rule={
             "filter": "condition",
             "selective_extractor": {
                 "event_template": {
@@ -406,12 +448,12 @@ test_cases = normalize_test_cases(
                 "outputs": [{"opensearch": "index"}],
             },
         },
-        {"condition": True, "value": "foo"},
-        {"first": "foo", "second": "foo"},
+        event={"condition": True, "value": "foo"},
+        expected={"first": "foo", "second": "foo"},
         id="event template can substitute the same source field multiple times",
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        rule={
             "filter": "condition",
             "selective_extractor": {
                 "event_template": {
@@ -424,13 +466,13 @@ test_cases = normalize_test_cases(
                 "outputs": [{"opensearch": "index"}],
             },
         },
-        {"condition": True, "value": 42, "other": {"value": True}},
-        {"values": ["static_value", 42, True]},
+        event={"condition": True, "value": 42, "other": {"value": True}},
+        expected={"values": ["static_value", 42, True]},
         id="event template preserves substituted list value types",
     ),
     *[
-        pytest.param(
-            {
+        ProcessorTestCase(
+            rule={
                 "filter": "present",
                 "selective_extractor": {
                     **selection,
@@ -438,8 +480,8 @@ test_cases = normalize_test_cases(
                     "outputs": [{"opensearch": "index"}],
                 },
             },
-            {"present": 42, "message": "available"},
-            (
+            event={"present": 42, "message": "available"},
+            expected=(
                 {
                     "present": 42,
                     "message": "available",
@@ -448,39 +490,44 @@ test_cases = normalize_test_cases(
                 if ignore_missing_fields
                 else {}
             ),
-            (
-                {selection["extract_from_file"]: {"source": selection["extract_from_file"]}}
+            context=(
+                [
+                    File(
+                        path=selection["extract_from_file"],
+                        source_path=selection["extract_from_file"],
+                    )
+                ]
                 if "extract_from_file" in selection
-                else {}
+                else None
             ),
             id=f"missing {name} causes {'warning' if ignore_missing_fields else 'critical error'}",
         )
         for name, selection in missing_field_selections
         for ignore_missing_fields in [True, False]
     ],
-)
+]
 
 failure_test_cases = [
-    pytest.param(
-        {
+    ProcessorFailureTestCase(
+        rule={
             "filter": "condition",
             "selective_extractor": {
                 "event_template": {"value": "${source_event.not.exists}"},
                 "outputs": [{"opensearch": "index"}],
             },
         },
-        {"condition": True},
-        {
+        event={"condition": True},
+        expected={
             "condition": True,
             "tags": ["_selective_extractor_missing_field_warning"],
         },
-        ".*ProcessingWarning.*",
-        ProcessingWarning,
+        error_message=".*ProcessingWarning.*",
+        expected_error=ProcessingWarning,
         id="missing field in template causes processing warning and no extra event",
     ),
     *[
-        pytest.param(
-            {
+        ProcessorFailureTestCase(
+            rule={
                 "filter": "condition",
                 "selective_extractor": {
                     "event_template": {"value": expression},
@@ -488,10 +535,10 @@ failure_test_cases = [
                     "outputs": [{"opensearch": "index"}],
                 },
             },
-            {"condition": True, "value": value},
-            {},
-            f"Function '{function}' failed during evaluation: {error_type.__name__}:",
-            ProcessingCriticalError,
+            event={"condition": True, "value": typing.cast(FieldValue, value)},
+            expected={},
+            error_message=f"Function '{function}' failed during evaluation: {error_type.__name__}:",
+            expected_error=ProcessingCriticalError,
             id=f"{function} failure is critical with ignore_missing_fields={ignore_missing_fields}",
         )
         for expression, value, function, error_type in [
@@ -509,11 +556,26 @@ class TestSelectiveExtractor(BaseProcessorTestCase):
         "rules": ["tests/testdata/unit/selective_extractor/rules"],
     }
 
-    @pytest.mark.parametrize(["rule", "event", "expected", "context"], test_cases)
-    def test_testcases(self, rule, event, expected, context, provision_context):
-        provision_context(context)
-        self._load_rule(rule)
-        result = self.object.process(event)
+    @pytest.mark.parametrize("case", to_pytest_params(test_cases))
+    def test_testcases(self, case: ProcessorTestCase, provision_context):
+        rule, event, expected = case.rule, case.event, case.expected
+        provision_context(case.context)
+
+        config = deepcopy(self.CONFIG)
+        config["rules"] = [case.rule]
+        processor = self._create_test_instance(config={"Test Instance Name": config})
+        assert isinstance(processor, SelectiveExtractor)
+
+        result = processor.process(event)
+
+        if case.expected_extras:
+            assert event == expected
+            assert result.data == [
+                (extra_event, tuple({name: target} for name, target in outputs))
+                for extra_event, outputs in case.expected_extras
+            ]
+            return
+
         if expected == {} and rule["selective_extractor"].get("ignore_missing_fields") is False:
             assert event == {}
             assert result.data == []
@@ -537,10 +599,19 @@ class TestSelectiveExtractor(BaseProcessorTestCase):
         else:
             assert event == expected
 
-    @pytest.mark.parametrize("rule, event, expected, message, expected_error", failure_test_cases)
-    def test_template_failures(self, rule, event, expected, message, expected_error):
-        self._load_rule(rule)
-        result = self.object.process(event)
+    @pytest.mark.parametrize("case", to_pytest_params(failure_test_cases))
+    def test_template_failures(self, case: ProcessorFailureTestCase):
+        rule, event, expected = case.rule, case.event, case.expected
+        message, expected_error = case.error_message, case.expected_error
+        assert expected_error is not None
+
+        config = deepcopy(self.CONFIG)
+        config["rules"] = [case.rule]
+        processor = self._create_test_instance(config={"Test Instance Name": config})
+        assert isinstance(processor, SelectiveExtractor)
+
+        result = processor.process(event)
+
         assert event == expected
         assert result.data == []
         if expected_error is ProcessingCriticalError:
@@ -643,19 +714,21 @@ class TestSelectiveExtractor(BaseProcessorTestCase):
                 uuid.UUID("00000000-0000-4000-8000-000000000001"),
                 uuid.UUID("00000000-0000-4000-8000-000000000002"),
             ]
-            self._load_rule(
-                {
-                    "filter": "condition",
-                    "selective_extractor": {
-                        "id": "audit",
-                        "event_template": template,
-                        "outputs": [{"opensearch": "index"}],
-                    },
-                }
-            )
+            rule = {
+                "filter": "condition",
+                "selective_extractor": {
+                    "id": "audit",
+                    "event_template": template,
+                    "outputs": [{"opensearch": "index"}],
+                },
+            }
+            config = deepcopy(self.CONFIG)
+            config["rules"] = [rule]
+            processor = self._create_test_instance(config={"Test Instance Name": config})
+            assert isinstance(processor, SelectiveExtractor)
             for value, expected in enumerate(expected_events, start=1):
                 event = {"condition": True, "value": value, "context": {"id": "source-id"}}
-                result = self.object.process(event)
+                result = processor.process(event)
                 assert result.errors == []
                 assert result.data == [(expected, ({"opensearch": "index"},))]
                 assert event == {
@@ -669,20 +742,26 @@ class TestSelectiveExtractor(BaseProcessorTestCase):
             assert generate_id.call_args_list == [mock.call()] * id_calls
 
     def test_selective_extractor_does_not_change_orig_doc(self):
+        processor = self._create_test_instance()
+        assert isinstance(processor, SelectiveExtractor)
         document = {"user": "test_user", "other": "field"}
         exp_document = {"user": "test_user", "other": "field"}
 
-        self.object.process(document)
+        processor.process(document)
 
         assert document == exp_document
 
     def test_process_returns_list_of_tuples(self):
+        processor = self._create_test_instance()
+        assert isinstance(processor, SelectiveExtractor)
         document = {"message": "test_message", "field1": 1, "field2": 2}
-        tuple_list = self.object.process(document)
+        tuple_list = processor.process(document)
         assert isinstance(tuple_list, ProcessorResult)
         assert len(tuple_list.data) > 0
 
     def test_process_returns_tuple_list_with_extraction_fields_from_rule(self):
+        processor = self._create_test_instance()
+        assert isinstance(processor, SelectiveExtractor)
         field_name = f"{uuid.uuid4()}"
         rule = SelectiveExtractorRule.create_from_dict(
             {
@@ -693,9 +772,9 @@ class TestSelectiveExtractor(BaseProcessorTestCase):
                 },
             }
         )
-        self.object._rule_tree.add_rule(rule)
+        processor._rule_tree.add_rule(rule)
         document = {field_name: "the value"}
-        tuple_list = self.object.process(document)
+        tuple_list = processor.process(document)
         for extracted_event, _ in tuple_list.data:
             if field_name in extracted_event:
                 break
@@ -711,9 +790,12 @@ class TestSelectiveExtractor(BaseProcessorTestCase):
                 "outputs": [{"opensearch": "my topic"}],
             },
         }
-        self._load_rule(rule)
+        config = deepcopy(self.CONFIG)
+        config["rules"] = [rule]
+        processor = self._create_test_instance(config={"Test Instance Name": config})
+        assert isinstance(processor, SelectiveExtractor)
         document = {field_name: "test_message", "other": "field"}
-        result = self.object.process(document)
+        result = processor.process(document)
         output = result.data[0][1][0]
         assert "my topic" in output.values()
 
@@ -726,70 +808,47 @@ class TestSelectiveExtractor(BaseProcessorTestCase):
                 "outputs": [{"opensearch": "index"}],
             },
         }
-        self._load_rule(rule)
+        config = deepcopy(self.CONFIG)
+        config["rules"] = [rule]
+        processor = self._create_test_instance(config={"Test Instance Name": config})
+        assert isinstance(processor, SelectiveExtractor)
         document = {field_name: "test_message", "other": "field"}
-        result = self.object.process(document)
+        result = processor.process(document)
         output = result.data[0][1][0]
         assert "opensearch" in output.keys()
 
-    def test_process_returns_extracted_fields(self):
-        document = {"message": "test_message", "other": "field"}
-        rule = {
-            "filter": "message",
-            "selective_extractor": {
-                "source_fields": ["message"],
-                "outputs": [{"opensearch": "index"}],
-            },
-        }
-        self._load_rule(rule)
-        result = self.object.process(document)
-        for extracted_event, *_ in result.data:
-            if extracted_event == {"message": "test_message"}:
-                break
-        else:
-            assert False
-
     def test_process_returns_none_when_no_extraction_field_matches(self):
+        processor = self._create_test_instance()
+        assert isinstance(processor, SelectiveExtractor)
         document = {"nomessage": "test_message", "other": "field"}
-        result = self.object.process(document)
+        result = processor.process(document)
         assert isinstance(result, ProcessorResult)
         assert result.data == []
         assert result.errors == []
         assert result.processor_name == "Test Instance Name"
 
     def test_gets_matching_rules_from_rules_tree(self):
-        matching_rules = self.object._rule_tree.get_matching_rules({"message": "the message"})
+        processor = self._create_test_instance()
+        assert isinstance(processor, SelectiveExtractor)
+        matching_rules = processor._rule_tree.get_matching_rules({"message": "the message"})
         assert isinstance(matching_rules, list)
         assert len(matching_rules) > 0
 
     def test_apply_rules_is_called(self):
+        processor = self._create_test_instance()
+        assert isinstance(processor, SelectiveExtractor)
         with mock.patch(
-            f"{self.object.__module__}.{self.object.__class__.__name__}._apply_rules"
+            f"{processor.__module__}.{processor.__class__.__name__}._apply_rules"
         ) as mock_apply_rules:
-            self.object.process({"message": "the message"})
+            processor.process({"message": "the message"})
             mock_apply_rules.assert_called()
-
-    def test_process_extracts_dotted_fields(self):
-        rule = {
-            "filter": "message",
-            "selective_extractor": {
-                "source_fields": ["other.message", "message"],
-                "outputs": [{"opensearch": "index"}],
-            },
-        }
-        self._load_rule(rule)
-        document = {"message": "test_message", "other": {"message": "my message value"}}
-        result = self.object.process(document)
-
-        for extracted_event, *_ in result.data:
-            if extracted_event.get("other", {}).get("message") is not None:
-                break
-        else:
-            assert False, f"other.message not in {result}"
 
     def test_process_clears_internal_extracted_events_list_before_every_event(self):
         document = {"message": "test_message", "field1": 1, "field2": 2}
-        _ = self.object.process(document)
-        assert len(self.object.result.data) == 1
-        _ = self.object.process(document)
-        assert len(self.object.result.data) == 1
+
+        processor = self._create_test_instance()
+        assert isinstance(processor, SelectiveExtractor)
+        _ = processor.process(document)
+        assert len(processor.result.data) == 1
+        _ = processor.process(document)
+        assert len(processor.result.data) == 1
