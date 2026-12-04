@@ -7,8 +7,16 @@
 
 ### Improvements
 * ci: fix flaky kafka broker test
+* pre_detector: use faster address parsing in `ip_alerter`
+* pre_detector: split matching IPs with TTL from permanent IPs in `ip_alerter` to improve CIDR matching performance 
+* pre_detector: group CIDR matching by their prefix length in `ip_alerter` to improve matching performance  
+* pre_detector: do not parse IPs in `ip_alerter` if no networks to match exist
+* getter: Change return type of `get_yaml` to `FieldValue`
 
 ### Bugfix
+* pre_detector: both matching of compressed and uncompressed IPv6 IPs in `ip_alerter` does now work
+* pre_detector: matching of IPv4-mapped IPv6 IPs in `ip_alerter` does now work
+* pre_detector: failed matching of a single IP does no longer cause networks to automatically not match in `ip_alerter`
 
 ## 23.0.0
 ### Breaking
@@ -38,11 +46,6 @@
 * ci: make push-mirror warn (not fail) and push affected branch only
 * test: improve `string_splitter` test cases
 * docs: adapt `testcase-renderer` to support both legacy and new test case structures
-* pre_detector: use faster address parsing in `ip_alerter`
-* pre_detector: split matching IPs with TTL from permanent IPs in `ip_alerter` to improve CIDR matching performance 
-* pre_detector: group CIDR matching by their prefix length in `ip_alerter` to improve matching performance  
-* pre_detector: do not parse IPs in `ip_alerter` if no networks to match exist
-* getter: Change return type of `get_yaml` to `FieldValue`
 
 ### Bugfix
 * ng: prevent refresh callback failures from interrupting subsequent callbacks
@@ -57,9 +60,6 @@
 * decoder: fix truncation of structured data at an escaped `]` followed by a space in `syslog_rfc5424`
 * decoder: fix multi-line messages and trailing `\r` in messages in `syslog_*`
 * decoder: fix UTF-8 BOM kept in messages in `syslog_rfc5424`
-* pre_detector: both matching of compressed and uncompressed IPv6 IPs in `ip_alerter` does now work
-* pre_detector: matching of IPv4-mapped IPv6 IPs in `ip_alerter` does now work
-* pre_detector: failed matching of a single IP does no longer cause networks to automatically not match in `ip_alerter`
 
 ## 22.0.0
 ### Breaking
