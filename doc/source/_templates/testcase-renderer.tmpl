@@ -37,22 +37,51 @@
 {% endmacro %}
 
 {% macro case_from_item(item, is_open) %}
-   {% if item.values %}{# handles pytest.param #}
-      {% set context = item.values[3] if (item.values | length > 3 and item.values[3] is mapping) else None %}
-      {{- render_case("Example: " ~ item.id, "light-bulb", item.values[0], item.values[1], item.values[2], context, is_open) }}
-   {% else %}{# handles legacy tuple-based style #}
-      {{- render_case("Example: " ~ item[0], "light-bulb", item[1], item[2], item[3], None, is_open) }}
-   {% endif %}
+    {% set test_id = item.id if item.id is defined else item[0] %}
+
+    {% if item.rule is defined %}
+        {# ProcessorTestCase(...) #}
+        {% set rule, event, expected = item.rule, item.event, item.expected %}
+        {% set context = item.context | default(none) %}
+    {% else %}
+        {# pytest.param(rule, event, expected, [context], id=id) #}
+        {# (id, rule, event, expected) #}
+        {% set values = item.values if item.values is defined else item[1:] %}
+        {% set rule, event, expected = values[:3] %}
+        {% set context = values[3] if (
+            item.values is defined and
+            values | length > 3 and
+            values[3] is mapping
+        ) else none %}
+    {% endif %}
+
+    {{- render_case(
+        "Example: " ~ test_id,
+        "light-bulb",
+        rule,
+        event,
+        expected,
+        context,
+        is_open
+    ) }}
 {% endmacro %}
 
-{% set primary = data.example_test_cases if data.example_test_cases is defined else data.test_cases %}
-{% set primary_ids = data.example_test_cases | map(attribute="id") | list %}
-{% set extra = data.test_cases | rejectattr("id", "in", primary_ids) | list %}
-
-{# --- actual template --- #}
+{% set test_cases = data.test_cases | default([]) %}
+{% set primary = data.example_test_cases | default(test_cases) %}
+{% set primary_ids = [] %}
+{% set extra = [] %}
 
 {% for item in primary %}
-   {{- case_from_item(item, false) }}
+    {% set test_id = item.id if item.id is defined else item[0] %}
+    {% set _ = primary_ids.append(test_id) %}
+    {{- case_from_item(item, false) }}
+{% endfor %}
+
+{% for item in test_cases %}
+    {% set test_id = item.id if item.id is defined else item[0] %}
+    {% if test_id not in primary_ids %}
+        {% set _ = extra.append(item) %}
+    {% endif %}
 {% endfor %}
 
 {% if extra %}

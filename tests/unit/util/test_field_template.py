@@ -17,7 +17,7 @@ from logprep.util.field_template import (
     ParsedCall,
 )
 from logprep.util.field_template_helpers import source_fields_to_field_template
-from logprep.util.helper import FieldValue, JsonObject
+from logprep.util.helper import MISSING, FieldValue, JsonObject
 
 STATIC_CONTEXT: dict[str, JsonObject] = {
     "rule": {
@@ -434,6 +434,51 @@ def _assert_value_types(actual: FieldValue, expected: FieldValue) -> None:
             {"${source_event.literal_path}": 1, "${source_event.output_path}": 2},
             {"event.test": 1, "event": {"test": 2}},
             id="runtime_escaped_dot_is_distinct_from_path",
+        ),
+        pytest.param(
+            {"value": '${source_event.event.id | default("its missing")}'},
+            {"value": 123},
+            id="default_present_field",
+        ),
+        pytest.param(
+            {"value": '${source_event.missing | default("its missing")}'},
+            {"value": "its missing"},
+            id="default_missing_field",
+        ),
+        pytest.param(
+            {"value": "${source_event.missing | default}"},
+            {"value": None},
+            id="default_without_replacement",
+        ),
+        pytest.param(
+            {"value": '${source_event.optional | default("its missing")}'},
+            {"value": None},
+            id="default_keeps_explicit_none",
+        ),
+        pytest.param(
+            {"value": '${default(value=source_event.missing, fallback="its missing")}'},
+            {"value": "its missing"},
+            id="default_keyword_value",
+        ),
+        pytest.param(
+            {"value": '${source_event.missing | default(default(source_event.other, "last"))}'},
+            {"value": "last"},
+            id="default_nested_replacement",
+        ),
+        pytest.param(
+            {"value": "${rule.id | default(0)}"},
+            {"value": 42},
+            id="default_static_present_field",
+        ),
+        pytest.param(
+            {"value": '${rule.missing | default("its missing")}'},
+            {"value": "its missing"},
+            id="default_static_missing_field",
+        ),
+        pytest.param(
+            {'${source_event.missing | default("key")}': 1},
+            {"key": 1},
+            id="default_in_key",
         ),
     ],
 )
@@ -1070,6 +1115,41 @@ def test_compile_and_evaluate(mapping: JsonObject, expected: JsonObject) -> None
             "in runtime context root 'source_event'",
             id="runtime_index_out_of_bounds",
         ),
+        pytest.param(
+            {"value": '${unknown.id | default("its missing")}'},
+            RUNTIME_ROOTS,
+            FieldTemplateConfigError,
+            "Unknown context root",
+            id="default_unknown_root",
+        ),
+        pytest.param(
+            {"value": "${source_event.missing | default(rule.missing)}"},
+            RUNTIME_ROOTS,
+            FieldTemplateConfigError,
+            "Cannot resolve lookup path",
+            id="default_missing_static_replacement",
+        ),
+        pytest.param(
+            {"value": '${target_event.id | default("its missing")}'},
+            RUNTIME_ROOTS,
+            FieldTemplateEvaluationError,
+            "Missing runtime context root 'target_event'",
+            id="default_missing_runtime_root",
+        ),
+        pytest.param(
+            {"value": "${source_event.event.id | default(source_event.missing)}"},
+            RUNTIME_ROOTS,
+            FieldTemplateEvaluationError,
+            "in runtime context root 'source_event'",
+            id="default_missing_runtime_replacement",
+        ),
+        pytest.param(
+            {"value": '${source_event.missing | str | default("its missing")}'},
+            RUNTIME_ROOTS,
+            FieldTemplateEvaluationError,
+            "in runtime context root 'source_event'",
+            id="default_does_not_cover_nested_call",
+        ),
     ],
 )
 def test_compile_and_evaluate_errors(
@@ -1217,6 +1297,231 @@ def test_function_calls(
         _assert_value_types(actual, expected_mapping)
 
     assert len(calls) == call_count * (1 if folded else 2)
+
+
+def _bound(**arguments: object) -> FieldValue:
+    """Report received arguments with ``MISSING`` replaced by a marker string."""
+
+    def show(value: object) -> FieldValue:
+        if value is MISSING:
+            return "<missing>"
+        if isinstance(value, dict):
+            return {key: show(item) for key, item in value.items()}
+        if isinstance(value, tuple):
+            return [show(item) for item in value]
+        return value  # type: ignore[return-value]
+
+    return show(arguments)
+
+
+def _positional_or_keyword(a, b, c=None, d=None, e=None):
+    return _bound(a=a, b=b, c=c, d=d, e=e)
+
+
+def _positional_only_with_kwargs(a, /, **kwargs):
+    return _bound(a=a, kwargs=kwargs)
+
+
+def _keyword_only(a=None, *, b=None):
+    return _bound(a=a, b=b)
+
+
+def _variadic_after_allowed(a, *rest):
+    return _bound(a=a, rest=rest)
+
+
+def _keyword_only_after_variadic(*rest, b=None):
+    return _bound(rest=rest, b=b)
+
+
+@pytest.mark.parametrize("foldable", [False, True])
+@pytest.mark.parametrize(
+    ["fn", "allowed", "expression", "expected"],
+    [
+        pytest.param(
+            _positional_or_keyword,
+            {"a", "c"},
+            "${f(1, 2, b=3, d=5, e=4)}",
+            (FieldTemplateConfigError, "multiple values for argument 'b'"),
+            id="keyword_repeats_positional",
+        ),
+        pytest.param(
+            _positional_or_keyword,
+            {"a", "c"},
+            "${source_event.missing | f(2, b=3)}",
+            (FieldTemplateConfigError, "multiple values for argument 'b'"),
+            id="piped_shift_makes_keyword_repeat_positional",
+        ),
+        pytest.param(
+            _positional_or_keyword,
+            {"a", "c"},
+            "${f(source_event.missing, 2, c=source_event.missing)}",
+            {"a": "<missing>", "b": 2, "c": "<missing>", "d": None, "e": None},
+            id="allowed_positional_and_keyword",
+        ),
+        pytest.param(
+            _positional_or_keyword,
+            {"a", "c"},
+            "${f(1, 2, source_event.missing)}",
+            {"a": 1, "b": 2, "c": "<missing>", "d": None, "e": None},
+            id="allowed_third_positional",
+        ),
+        pytest.param(
+            _positional_or_keyword,
+            {"a", "c"},
+            "${source_event.missing | f(2, e=source_event.event.id)}",
+            {"a": "<missing>", "b": 2, "c": None, "d": None, "e": 123},
+            id="allowed_piped_first_positional",
+        ),
+        pytest.param(
+            _positional_or_keyword,
+            {"a", "c"},
+            "${f(e=5, c=source_event.missing, b=2, a=source_event.missing)}",
+            {"a": "<missing>", "b": 2, "c": "<missing>", "d": None, "e": 5},
+            id="allowed_keywords_out_of_order",
+        ),
+        pytest.param(
+            _positional_or_keyword,
+            {"a", "c"},
+            "${f(rule.missing, 2)}",
+            {"a": "<missing>", "b": 2, "c": None, "d": None, "e": None},
+            id="allowed_static_missing",
+        ),
+        pytest.param(
+            _positional_or_keyword,
+            {"a", "c"},
+            "${f(1, source_event.missing)}",
+            (FieldTemplateLookupError, "Cannot resolve lookup path"),
+            id="disallowed_second_positional",
+        ),
+        pytest.param(
+            _positional_or_keyword,
+            {"a", "c"},
+            "${f(source_event.missing, b=source_event.missing)}",
+            (FieldTemplateLookupError, "Cannot resolve lookup path"),
+            id="disallowed_keyword_next_to_allowed_positional",
+        ),
+        pytest.param(
+            _positional_or_keyword,
+            {"a", "c"},
+            "${f(1, 2, d=source_event.missing)}",
+            (FieldTemplateLookupError, "Cannot resolve lookup path"),
+            id="disallowed_keyword",
+        ),
+        pytest.param(
+            _positional_or_keyword,
+            {"a", "c"},
+            "${f(1, rule.missing)}",
+            (FieldTemplateConfigError, "Cannot resolve lookup path"),
+            id="disallowed_static_missing",
+        ),
+        pytest.param(
+            _positional_or_keyword,
+            {"a", "c"},
+            "${f(source_event.missing | str, 2)}",
+            (FieldTemplateLookupError, "Cannot resolve lookup path"),
+            id="allowed_parameter_nested_lookup",
+        ),
+        pytest.param(
+            _positional_or_keyword,
+            {"a", "c"},
+            "${f(1, 2, 3, 4, 5, source_event.missing)}",
+            (FieldTemplateConfigError, "too many positional arguments"),
+            id="too_many_positional",
+        ),
+        pytest.param(
+            _positional_or_keyword,
+            {"a", "c"},
+            "${f(1, 2, z=source_event.missing)}",
+            (FieldTemplateConfigError, "unexpected keyword argument 'z'"),
+            id="unknown_keyword",
+        ),
+        pytest.param(
+            _positional_only_with_kwargs,
+            {"a"},
+            "${f(source_event.missing)}",
+            {"a": "<missing>", "kwargs": {}},
+            id="allowed_positional_only",
+        ),
+        pytest.param(
+            _positional_only_with_kwargs,
+            {"a"},
+            "${f(1, a=source_event.missing)}",
+            (FieldTemplateLookupError, "Cannot resolve lookup path"),
+            id="variadic_keyword_named_like_positional_only",
+        ),
+        pytest.param(
+            _positional_only_with_kwargs,
+            {"a"},
+            "${f(source_event.missing, z=1)}",
+            {"a": "<missing>", "kwargs": {"z": 1}},
+            id="variadic_keyword_without_matching_parameter",
+        ),
+        pytest.param(
+            _positional_only_with_kwargs,
+            {"a"},
+            "${f(a=1)}",
+            (FieldTemplateConfigError, "Invalid arguments.*positional.only"),
+            id="positional_only_passed_as_keyword",
+        ),
+        pytest.param(
+            _keyword_only,
+            {"b"},
+            "${f(1, b=source_event.missing)}",
+            {"a": 1, "b": "<missing>"},
+            id="allowed_keyword_only",
+        ),
+        pytest.param(
+            _keyword_only,
+            {"b"},
+            "${f(1, source_event.missing)}",
+            (FieldTemplateConfigError, "too many positional arguments"),
+            id="keyword_only_passed_positionally",
+        ),
+        pytest.param(
+            _variadic_after_allowed,
+            {"a"},
+            "${f(source_event.missing, 1)}",
+            {"a": "<missing>", "rest": [1]},
+            id="allowed_before_variadic",
+        ),
+        pytest.param(
+            _variadic_after_allowed,
+            {"a"},
+            "${f(1, source_event.missing)}",
+            (FieldTemplateLookupError, "Cannot resolve lookup path"),
+            id="variadic_positional",
+        ),
+        pytest.param(
+            _keyword_only_after_variadic,
+            {"b"},
+            "${f(source_event.missing)}",
+            (FieldTemplateLookupError, "Cannot resolve lookup path"),
+            id="variadic_index_matches_keyword_only_position",
+        ),
+    ],
+)
+def test_function_argument_binding_with_missing(
+    fn, allowed: set[str], expression: str, expected: object, foldable: bool
+) -> None:
+    def compile_and_evaluate() -> JsonObject:
+        template = FieldTemplate.compile(
+            {"value": expression},
+            static_context=STATIC_CONTEXT,
+            runtime_roots=RUNTIME_ROOTS,
+            functions={
+                "f": Function(fn, foldable=foldable, allowed_missing_params=frozenset(allowed)),
+                "str": Function(lambda x: str(x), can_borrow_input=True, foldable=True),
+            },
+        )
+        return template.evaluate(runtime_context=RUNTIME_CONTEXT)
+
+    if isinstance(expected, tuple):
+        exception, match = expected
+        with pytest.raises(exception, match=match):
+            compile_and_evaluate()
+    else:
+        assert compile_and_evaluate() == {"value": expected}
 
 
 @pytest.mark.parametrize(
@@ -1415,9 +1720,9 @@ def test_function_errors(
                 {"value": expression}, static_context=STATIC_CONTEXT, runtime_roots=RUNTIME_ROOTS
             )
         elif phase == "validation":
-            field_template._validate_operation(Call(Function(str), (), {}), {}, (), {})
+            field_template._validate_operation(Call(Function(lambda: ""), (), {}), {}, (), {})
         elif phase == "compilation":
-            Call(Function(str), (), {}).compile({}, {})
+            Call(Function(lambda: ""), (), {}).compile({}, {})
         elif phase == "runtime":
             template = FieldTemplate.compile(
                 {"value": expression}, static_context=STATIC_CONTEXT, runtime_roots=RUNTIME_ROOTS

@@ -4,22 +4,40 @@
 * pre_detector: less validation when parsing addresses in `ip_alerter` due to changed parsing method
 
 ### Features
+
+### Improvements
+* ci: fix flaky kafka broker test
+
+### Bugfix
+
+## 23.0.0
+### Breaking
+* decoder: parse `ident` and `pid` only from tags followed by colon+space, otherwise set to `None` in `syslog_rfc3164*`
+* decoder: reject unsupported timestamp formats and PRI values with more than 3 digits in `syslog_*`
+* decoder: terminate structured data blocks at the first unescaped `]` in `syslog_rfc5424`
+
+### Features
 * ng: introduce asynchronous getters and resource caching
 * ng: migrate configuration and rule loading to asynchronous APIs
 * ng: migrate `requester` HTTP requests to `aiohttp`
 * ng: use asynchronous DNS resolution in `domain_resolver`
-* decoder: add `windows_event_log` source format to parse Windows Event Log XML into flat fields; XML fields can be customized with the `xmlfields` rule option, which is merged into the default fields. This config interface is not stable yet.
+* decoder: add `windows_event_log` format to parse windows event log XML into flat fields, customizable through unstable `xmlfields`
+* decoder: support RFC 3339 timestamps, years and a trailing colon in timestamps in `syslog_rfc3164*`
 
 ### Improvements
 * ng: offload GeoIP database initialization to a separate thread
 * ng: share concurrent getter cache updates across callers
 * ng: refresh independent getter targets concurrently
+* util: add default function and missing-value handling to field template
 * decoder: reject DOCTYPE declarations, entity expansion and excessively nested XML in the `windows_event_log` source format
 * decoder: split the decoders module into one module per source format
 * decoder: document the default Windows Event Log fields and resolve `xmlfields` to a sequence of `XmlFieldSpec`
+* decoder: allow parentheses and non-numeric `pid` in tags in `syslog_rfc3164*`
 * ci: separate workflows and improve workflow triggers
 * ci: exclude dependabot PRs from pushing images to registries
 * ci: make push-mirror warn (not fail) and push affected branch only
+* test: improve `string_splitter` test cases
+* docs: adapt `testcase-renderer` to support both legacy and new test case structures
 * pre_detector: use faster address parsing in `ip_alerter`
 * pre_detector: split matching IPs with TTL from permanent IPs in `ip_alerter` to improve CIDR matching performance 
 * pre_detector: group CIDR matching by their prefix length in `ip_alerter` to improve matching performance  
@@ -33,6 +51,12 @@
 * ng: remove orphaned getter targets after callback cleanup
 * ng: fix resource cleanup during failed setup and configuration validation
 * selective_extractor: `context.now` now replaces `+00:00` with `Z`
+* decoder: fix truncation of messages without tag at the first colon in `syslog_rfc3164*`
+* decoder: fix misparsing of extra spaces after PRI or between fields in `syslog_rfc3164*`
+* decoder: fix rejection of timestamps without fraction or `-`, non-numeric `pid` and logs without MSG in `syslog_rfc5424`
+* decoder: fix truncation of structured data at an escaped `]` followed by a space in `syslog_rfc5424`
+* decoder: fix multi-line messages and trailing `\r` in messages in `syslog_*`
+* decoder: fix UTF-8 BOM kept in messages in `syslog_rfc5424`
 * pre_detector: both matching of compressed and uncompressed IPv6 IPs in `ip_alerter` does now work
 * pre_detector: matching of IPv4-mapped IPv6 IPs in `ip_alerter` does now work
 * pre_detector: failed matching of a single IP does no longer cause networks to automatically not match in `ip_alerter`
