@@ -20,6 +20,8 @@ from pathlib import Path
 
 from ruamel.yaml import YAML
 
+from tests.conftest import Endpoint, File
+
 # If extensions (or modules to document with autodoc) are in another directory,
 # add these directories to sys.path here. If the directory is relative to the
 # documentation root, use os.path.abspath to make it absolute, like shown here.
@@ -65,6 +67,8 @@ def _register_template_filters(app):
     if environment is not None:
         environment.filters["yaml_pretty"] = _yaml_pretty
         environment.filters["json_pretty"] = _json_pretty
+        environment.tests["file"] = lambda value: isinstance(value, File)
+        environment.tests["endpoint"] = lambda value: isinstance(value, Endpoint)
 
 
 def setup(app):
