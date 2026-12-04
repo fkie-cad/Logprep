@@ -9,6 +9,7 @@ from attrs import define, field, validators
 from ruamel.yaml import YAML, YAMLError
 
 from logprep.util.environ import ENV_VARS, EnvTemplate
+from logprep.util.helper import FieldValue
 
 logger = logging.getLogger("Getter")
 yaml = YAML(typ="safe", pure=True)
@@ -93,7 +94,7 @@ class Getter(ABC):
             return parsed_yaml
         return parsed_yaml.pop()
 
-    def get_yaml(self) -> dict | list:
+    def get_yaml(self) -> FieldValue:
         """Gets and parses the raw content as yaml"""
         raw, _ = self._get_raw()
         content = self._resolve_content(raw)
