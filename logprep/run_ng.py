@@ -95,16 +95,11 @@ def run(configs: tuple[str], version=None) -> None:
                 logger.debug("Configuration loaded")
                 await runner.run()
             except SystemExit as error:
-                logger.debug(f"Exit received with code {error.code}")
+                logger.debug("Exit received with code %s", error.code)
                 sys.exit(error.code)
-            # pylint: disable=broad-except
-            except Exception as error:
-                logger.exception(f"A critical error occurred: {error}")
-
-                if runner:
-                    runner.stop()
+            except Exception as error:  # pylint: disable=broad-exception-caught
+                logger.exception("A critical error occurred: %s", error)
                 sys.exit(EXITCODES.ERROR)
-            # pylint: enable=broad-except
 
     with asyncio.Runner(loop_factory=uvloop.new_event_loop) as runner:
         handler = partial(asyncio_exception_handler, logger=logger)
