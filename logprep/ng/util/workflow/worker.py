@@ -186,6 +186,7 @@ class BatchingWorker(Worker[T], Generic[T]):
         if not t:
             return
         if t.done():
+            # _flush_after_interval does not raise; just a precaution
             exc = t.exception()
             if exc is not None:
                 logger.error("flush timer task has failed", exc_info=exc)
@@ -206,16 +207,15 @@ class BatchingWorker(Worker[T], Generic[T]):
         except asyncio.CancelledError:
             return
 
-        if self._flush_timer is asyncio.current_task():
-            self._flush_timer = None
         if self._batch_buffer:
             logger.debug("Flushing messages based on timer")
             try:
                 await self._flush_batch(self._drain())
             except Exception as error:  # pylint: disable=broad-exception-caught
-                if self._run_task is None or self._run_task.done():
-                    raise
                 # nobody awaits this timer task: fail the worker task instead
+                if self._run_task is None or self._run_task.done():
+                    logger.error("timer-based flush failed after worker finished", exc_info=error)
+                    return
                 self._timer_error = error
                 self._run_task.cancel()
 
@@ -289,6 +289,8 @@ class BatchingWorker(Worker[T], Generic[T]):
         except CancelledError:
             if self._timer_error is None:
                 raise
+            assert self._run_task is not None
+            self._run_task.uncancel()
             raise self._timer_error from None
 
 
@@ -395,7 +397,6 @@ class WorkerOrchestrator:
                         "Worker task %s failed due to an exception", worker.name, exc_info=exc
                     )
                     self._exceptions.append(exc)
-                    raise exc
             finally:
                 self._internal_stop.set()
 
@@ -437,6 +438,9 @@ class WorkerOrchestrator:
         await self._shut_down(total_shutdown_timeout_s, worker_group_shutdown_timeout_s)
 
         logger.debug("Workers stopped: %s", self._get_current_state())
+
+        if self._exceptions:
+            raise BaseExceptionGroup("Workers failed", self._exceptions)
 
     async def _shut_down(self, total_timeout_s: float, worker_group_timeout_s: float) -> None:
         """
@@ -481,20 +485,16 @@ class WorkerOrchestrator:
             group_tasks = [
                 self._worker_tasks[worker] for worker in group if worker in self._worker_tasks
             ]
+            # failures are collected by the tasks' done callbacks
             try:
                 async with asyncio.timeout(worker_group_timeout_s):
-                    results = await asyncio.gather(*group_tasks, return_exceptions=True)
-
+                    await asyncio.gather(*group_tasks, return_exceptions=True)
             except TimeoutError:
                 logger.error(
                     "Worker group did not stop gracefully after %f seconds and had to be cancelled",
                     worker_group_timeout_s,
                 )
-                results = await asyncio.gather(*group_tasks, return_exceptions=True)
-
-            errors = [result for result in results if isinstance(result, Exception)]
-            if errors:
-                raise ExceptionGroup("Exceptions encountered while stopping workers", errors)
+                await asyncio.gather(*group_tasks, return_exceptions=True)
 
     def _get_current_state(self) -> str:
         return ", ".join(map(str, self._workers))
