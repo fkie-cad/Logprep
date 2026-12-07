@@ -45,6 +45,9 @@ in a capture group and therefore pseudonymizes it completely.
 
 Examples for pseudonymizer:
 ---------------------------
+The following examples assume the processor has been configured with proper keys for
+`pubkey_analyst` and `pubkey_depseudo`. Further, all examples which contain a file called
+`pseudonymizer_regex_mapping.yml` have this file path set as `regex_mapping` attribute.
 
 .. datatemplate:import-module:: tests.unit.processor.pseudonymizer.test_pseudonymizer
    :template: testcase-renderer.tmpl

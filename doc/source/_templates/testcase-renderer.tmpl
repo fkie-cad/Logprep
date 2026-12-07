@@ -41,7 +41,11 @@
                {% set lang = "text" if spec.content is string else "yaml" %}
                {{ block("Content of ``" ~ spec.path ~ "``", lang, spec.content) | indent(width=3) }}
             {% elif spec.source_path is defined and spec.source_path is not none %}
-               {{ block("Source file for ``" ~ spec.path ~ "``", "text", spec.source_path) | indent(width=3) }}
+               {% set source_path = spec.source_path | string %}
+               {% set content -%}
+                  {% include source_path.removeprefix("tests/testdata/") without context %}
+               {%- endset %}
+               {{ block("Content of ``" ~ spec.path ~ "``", "text", content) | indent(width=3) }}
             {% endif %}
          {% elif spec is endpoint %}
             {{ block("Endpoint", "yaml", {
