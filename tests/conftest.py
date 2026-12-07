@@ -334,21 +334,23 @@ def pytest_runtest_call(item):
 
     def _apply_rules_wrapper(event, rule):
         event_copies = [deepcopy(event) for _ in range(iter_count)]
-        meassures_ns = []
-        result_copy = deepcopy(test_self.object.result)
+        samples_ns = []
+        result_backup = deepcopy(test_self.object.result)
+        result_copies = [deepcopy(test_self.object.result) for _ in range(iter_count)]
         gc.disable()
         try:
-            for event_copy in event_copies:
+            for event_copy, result_copy in zip(event_copies, result_copies):
+                test_self.object.result = result_copy
                 start = time.monotonic_ns()
                 original_apply_rules(event_copy, rule)
-                meassures_ns.append(time.monotonic_ns() - start)
+                samples_ns.append(time.monotonic_ns() - start)
         finally:
             gc.enable()
 
-        Benchmark.add_result(processor, test_id, "legacy", meassures_ns)
+        Benchmark.add_result(processor, test_id, "legacy", samples_ns)
 
         # original rule needs to be modified in place
-        test_self.object.result = result_copy
+        test_self.object.result = result_backup
         original_apply_rules(event, rule)
 
     async def _apply_rules_wrapper_async(event, rule):
