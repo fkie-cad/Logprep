@@ -1,141 +1,89 @@
 .. -*- mode: rst -*-
 
-{% macro block(label, lang, code) -%}
-    {%- if lang == "yaml" -%}
-        {%- set formatted = code | yaml_pretty -%}
-    {%- elif lang == "json" -%}
-        {%- set formatted = code | json_pretty -%}
-    {%- else -%}
-        {%- set formatted = code | string -%}
-    {%- endif -%}
-
+{% macro block(label, lang, code) %}
 .. code-block:: {{ lang }}
    :caption: {{ label }}
 
-   {{ formatted | indent(width=3) }}
-
+   {% if lang == "yaml" %}
+   {{ code | yaml_pretty | indent(width=3) }}
+   {%- elif lang == "json" -%}
+   {{ code | json_pretty | indent(width=3) }}
+   {%- elif lang == "text" -%}
+   {{ code | string | indent(width=3) }}
+   {%- endif -%}
 {% endmacro %}
 
-{% macro events(before, after) -%}
-    {%- set event_blocks = [
-        block("Event before processing", "json", before),
-        block("Event after processing", "json", after)
-    ] -%}
-
+{% macro events(before, after) %}
 .. container:: side-by-side
 
-   {{ event_blocks | join | indent(width=3) }}
-{%- endmacro %}
+   {{ block("Event before processing", "json", before) | indent(width=3) }}
+   {{ block("Event after processing", "json", after) | indent(width=3) }}
+{% endmacro %}
 
-{% macro render_context(context) -%}
-    {%- set blocks = [] -%}
-    {%- if context is mapping -%}
-        {#- Legacy dictionary context -#}
-        {%- for path, spec in context.items() -%}
-            {%- if spec is mapping and spec.body is defined -%}
-                {%- set _ = blocks.append(block(
-                    "Content of ``" ~ path ~ "``",
-                    "yaml",
-                    spec.body
-                )) -%}
-            {%- endif -%}
-        {%- endfor -%}
-    {%- elif context -%}
-        {%- for spec in context -%}
-            {%- if spec is file -%}
-                {#- File context -#}
-                {%- if spec.content is defined and spec.content is not none -%}
-                    {%- if spec.content is string -%}
-                        {%- set _ = blocks.append(block(
-                            "Content of ``" ~ spec.path ~ "``",
-                            "text",
-                            spec.content
-                        )) -%}
-                    {%- else -%}
-                        {%- set _ = blocks.append(block(
-                            "Content of ``" ~ spec.path ~ "``",
-                            "yaml",
-                            spec.content
-                        )) -%}
-                    {%- endif -%}
-                {%- elif spec.source_path is defined and spec.source_path is not none -%}
-                    {%- set _ = blocks.append(block(
-                        "Source file for ``" ~ spec.path ~ "``",
-                        "text",
-                        spec.source_path
-                    )) -%}
-                {%- endif -%}
-            {%- elif spec is endpoint -%}
-                {#- Endpoint context -#}
-                {%- set _ = blocks.append(block(
-                    "Endpoint",
-                    "yaml",
-                    {
-                        "method": spec.method,
-                        "url": spec.url,
-                        "response_status": spec.response_status
-                    }
-                )) -%}
-
-                {%- if spec.response_headers is defined and spec.response_headers is not none -%}
-                    {%- set _ = blocks.append(block("Response headers", "yaml", spec.response_headers)) -%}
-                {%- endif -%}
-
-                {%- if spec.response_json is defined and spec.response_json is not none -%}
-                    {%- set _ = blocks.append(block("Response JSON", "json", spec.response_json)) -%}
-                {%- elif spec.response_body is defined and spec.response_body is not none -%}
-                    {%- set _ = blocks.append(block("Response body", "text", spec.response_body)) -%}
-                {%- endif -%}
-
-                {%- if spec.response_delay is defined and spec.response_delay is not none -%}
-                    {%- set _ = blocks.append(block("Response delay", "yaml", spec.response_delay)) -%}
-                {%- endif -%}
-            {%- endif -%}
-        {%- endfor -%}
-    {%- endif -%}
-    {{- blocks | join -}}
-{%- endmacro %}
-
-{% macro render_case(title, icon, rule, before, after, context, is_open) -%}
-    {%- set options = [":icon: " ~ icon] -%}
-    {%- if is_open -%}
-        {%- set _ = options.append(":open:") -%}
-    {%- endif -%}
-
-    {%- set sections = [block("Rule configuration", "yaml", rule)] -%}
-    {%- set rendered_context = render_context(context) -%}
-    {%- if rendered_context -%}
-        {%- set _ = sections.append(rendered_context) -%}
-    {%- endif -%}
-    {%- set _ = sections.append(events(before, after)) -%}
-
+{% macro render_case(title, icon, rule, before, after, context, is_open) %}
 .. dropdown:: {{ title }}
-   {{ options | join("\n") | indent(width=3) }}
+   :icon: {{ icon }}
+{%- if is_open %}
+   :open:
+{% endif %}
 
-   {{ sections | join | indent(width=3) }}
-{%- endmacro %}
+   {{ block("Rule configuration", "yaml", rule) | indent(width=3) }}
+   {% if context and context is mapping %}
+      {% for path, spec in context.items() %}
+         {% if spec is mapping and spec.body is defined %}
+            {{- block("Content of ``" ~ path ~ "``", "yaml", spec.body) | indent(width=3) }}
+         {% endif %}
+      {% endfor %}
+   {% elif context %}
+      {% for spec in context %}
+         {% if spec is file %}
+            {% if spec.content is defined and spec.content is not none %}
+               {% set lang = "text" if spec.content is string else "yaml" %}
+               {{ block("Content of ``" ~ spec.path ~ "``", lang, spec.content) | indent(width=3) }}
+            {% elif spec.source_path is defined and spec.source_path is not none %}
+               {{ block("Source file for ``" ~ spec.path ~ "``", "text", spec.source_path) | indent(width=3) }}
+            {% endif %}
+         {% elif spec is endpoint %}
+            {{ block("Endpoint", "yaml", {
+                "method": spec.method,
+                "url": spec.url,
+                "response_status": spec.response_status
+            }) | indent(width=3) }}
+            {% if spec.response_headers is defined and spec.response_headers is not none %}
+               {{ block("Response headers", "yaml", spec.response_headers) | indent(width=3) }}
+            {% endif %}
+            {% if spec.response_json is defined and spec.response_json is not none %}
+               {{ block("Response JSON", "json", spec.response_json) | indent(width=3) }}
+            {% elif spec.response_body is defined and spec.response_body is not none %}
+               {{ block("Response body", "text", spec.response_body) | indent(width=3) }}
+            {% endif %}
+            {% if spec.response_delay is defined and spec.response_delay is not none %}
+               {{ block("Response delay", "yaml", spec.response_delay) | indent(width=3) }}
+            {% endif %}
+         {% endif %}
+      {% endfor %}
+   {% endif %}
+   {{ events(before, after) | indent(width=3) }}
+{% endmacro %}
 
-{% macro case_from_item(item, is_open) -%}
-    {%- set test_id = item.id if item.id is defined else item[0] -%}
+{% macro case_from_item(item, is_open) %}
+    {% set test_id = item.id if item.id is defined else item[0] %}
 
-    {%- if item.rule is defined -%}
-        {#- ProcessorTestCase(...) -#}
-        {%- set rule, event, expected = item.rule, item.event, item.expected -%}
-        {%- set context = item.context | default(none) -%}
-
-    {%- else -%}
-        {#- pytest.param(rule, event, expected, [context], id=id) -#}
-        {#- (id, rule, event, expected) -#}
-        {%- set values = item.values if item.values is defined else item[1:] -%}
-        {%- set rule, event, expected = values[:3] -%}
-        {%- set context = values[3] if (
+    {% if item.rule is defined %}
+        {# ProcessorTestCase(...) #}
+        {% set rule, event, expected = item.rule, item.event, item.expected %}
+        {% set context = item.context | default(none) %}
+    {% else %}
+        {# pytest.param(rule, event, expected, [context], id=id) #}
+        {# (id, rule, event, expected) #}
+        {% set values = item.values if item.values is defined else item[1:] %}
+        {% set rule, event, expected = values[:3] %}
+        {% set context = values[3] if (
+            item.values is defined and
             values | length > 3 and
-            (
-                values[3] is mapping or
-                (values[3] is sequence and values[3] is not string)
-            )
-        ) else none -%}
-    {%- endif -%}
+            values[3] is mapping
+        ) else none %}
+    {% endif %}
 
     {{- render_case(
         "Example: " ~ test_id,
@@ -145,35 +93,32 @@
         expected,
         context,
         is_open
-    ) -}}
-{%- endmacro %}
+    ) }}
+{% endmacro %}
 
-{% set test_cases = data.test_cases | default([]) -%}
-{% set primary = data.example_test_cases | default(test_cases) -%}
-{% set primary_ids = [] -%}
-{% set extra = [] -%}
+{% set test_cases = data.test_cases | default([]) %}
+{% set primary = data.example_test_cases | default(test_cases) %}
+{% set primary_ids = [] %}
+{% set extra = [] %}
 
-{% for item in primary -%}
-    {%- set test_id = item.id if item.id is defined else item[0] -%}
-    {%- set _ = primary_ids.append(test_id) -%}
-    {{ case_from_item(item, false) }}
-{%- endfor -%}
+{% for item in primary %}
+    {% set test_id = item.id if item.id is defined else item[0] %}
+    {% set _ = primary_ids.append(test_id) %}
+    {{- case_from_item(item, false) }}
+{% endfor %}
 
-{% for item in test_cases -%}
-    {%- set test_id = item.id if item.id is defined else item[0] -%}
-    {%- if test_id not in primary_ids -%}
-        {%- set _ = extra.append(item) -%}
-    {%- endif -%}
-{%- endfor -%}
+{% for item in test_cases %}
+    {% set test_id = item.id if item.id is defined else item[0] %}
+    {% if test_id not in primary_ids %}
+        {% set _ = extra.append(item) %}
+    {% endif %}
+{% endfor %}
 
-{% if extra -%}
-    {%- set additional_cases = [] -%}
-    {%- for item in extra -%}
-        {%- set _ = additional_cases.append(case_from_item(item, false)) -%}
-    {%- endfor -%}
-
+{% if extra %}
 .. dropdown:: Additional examples
    :icon: list-unordered
 
-   {{ additional_cases | join | indent(width=3) }}
-{%- endif %}
+   {% for item in extra %}
+      {{- case_from_item(item, false) | indent(width=3) }}
+   {% endfor %}
+{% endif %}
