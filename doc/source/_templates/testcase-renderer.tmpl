@@ -43,7 +43,7 @@
             {% elif spec.source_path is defined and spec.source_path is not none %}
                {% set source_path = spec.source_path | string %}
                {% set content -%}
-                  {% include source_path.removeprefix("tests/testdata/") without context %}
+                  {% include source_path.removeprefix("tests/testdata/") %}
                {%- endset %}
                {{ block("Content of ``" ~ spec.path ~ "``", "text", content) | indent(width=3) }}
             {% endif %}
