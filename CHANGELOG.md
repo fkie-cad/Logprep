@@ -24,6 +24,7 @@
 * ng: logging from threads without an event loop no longer raises
 * processor: fix handling of present non-string elements in an event tag-list
 * ng: fail the batching worker on errors of a timer-triggered flush instead of silently dropping them
+* ng: propagate worker errors properly through the orchestrator
 
 ## 23.0.0
 ### Breaking
