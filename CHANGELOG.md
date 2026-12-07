@@ -17,6 +17,7 @@
 * pre_detector: both matching of compressed and uncompressed IPv6 IPs in `ip_alerter` does now work
 * pre_detector: matching of IPv4-mapped IPv6 IPs in `ip_alerter` does now work
 * pre_detector: failed matching of a single IP does no longer cause networks to automatically not match in `ip_alerter`
+* ng: logging from threads without an event loop no longer raises
 
 ## 23.0.0
 ### Breaking
