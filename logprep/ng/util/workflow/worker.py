@@ -165,6 +165,9 @@ class BatchingWorker(Worker[T], Generic[T]):
         self._flush_timer: asyncio.Task[None] | None = None
         self._flush_lock = asyncio.Lock()
 
+        self._run_task: asyncio.Task | None = None
+        self._timer_error: Exception | None = None
+
     def _start_timer(self) -> None:
         """Arm the batch timer, replacing any previous one."""
         self._cancel_timer_if_needed()
@@ -207,7 +210,14 @@ class BatchingWorker(Worker[T], Generic[T]):
             self._flush_timer = None
         if self._batch_buffer:
             logger.debug("Flushing messages based on timer")
-            await self._flush_batch(self._drain())
+            try:
+                await self._flush_batch(self._drain())
+            except Exception as error:  # pylint: disable=broad-exception-caught
+                if self._run_task is None or self._run_task.done():
+                    raise
+                # nobody awaits this timer task: fail the worker task instead
+                self._timer_error = error
+                self._run_task.cancel()
 
     def _drain(self) -> list[T]:
         """
@@ -268,12 +278,18 @@ class BatchingWorker(Worker[T], Generic[T]):
         Continuously consumes items until stop_event is set or the task is
         cancelled. Ensures a final buffer flush during shutdown.
         """
-        await super().run()
-        self._cancel_timer_if_needed()
-        await self._flush()
-        # a timer flush may still be running on its own task, wait for it
-        async with self._flush_lock:
-            pass
+        self._run_task = asyncio.current_task()
+        try:
+            await super().run()
+            self._cancel_timer_if_needed()
+            await self._flush()
+            # a timer flush may still be running on its own task, wait for it
+            async with self._flush_lock:
+                pass
+        except CancelledError:
+            if self._timer_error is None:
+                raise
+            raise self._timer_error from None
 
 
 def create_worker_graph(workers: Iterable[Worker]) -> dict[Worker, Sequence[Worker]]:

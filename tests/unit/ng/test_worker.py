@@ -238,3 +238,106 @@ async def test_run_returns_only_after_a_running_timer_flush(
     handler.release.set()
     await asyncio.wait_for(run, timeout=TIMEOUT_S)
     assert handler.batches == [[1]]
+
+
+class FailingHandler:
+    """Fails every batch once released."""
+
+    def __init__(self) -> None:
+        self.error = RuntimeError("handler failed")
+        self.started = asyncio.Event()
+        self.release = asyncio.Event()
+        self.release.set()
+
+    async def __call__(self, batch: Sequence[int]) -> None:
+        self.started.set()
+        await self.release.wait()
+        raise self.error
+
+
+def _batching_worker(handler, queue: SizeLimitedQueue[int]) -> BatchingWorker[int]:
+    return BatchingWorker(
+        name="output_worker",
+        handler=handler,
+        in_queue=queue,
+        out_queues=[],
+        config=WorkerConfig(queue_size=10, batch_size=5, batch_interval_s=INTERVAL_S),
+    )
+
+
+async def test_failing_timer_flush_fails_the_running_worker(queue: SizeLimitedQueue[int]) -> None:
+    handler = FailingHandler()
+    worker = _batching_worker(handler, queue)
+    run = asyncio.create_task(worker.run())
+
+    await queue.put(1)  # below batch_size: flushed by the timer
+
+    with pytest.raises(RuntimeError) as error:
+        await asyncio.wait_for(run, timeout=TIMEOUT_S)
+    assert error.value is handler.error
+    assert not run.cancelled()
+
+
+async def test_failing_timer_flush_during_shutdown_fails_the_worker(
+    queue: SizeLimitedQueue[int],
+) -> None:
+    handler = FailingHandler()
+    handler.release.clear()
+    worker = _batching_worker(handler, queue)
+    run = asyncio.create_task(worker.run())
+    await queue.put(1)
+    await asyncio.wait_for(handler.started.wait(), timeout=TIMEOUT_S)  # timer flush runs
+
+    await worker.stop()  # run now waits for the running timer flush
+    await asyncio.sleep(INTERVAL_S * 5)
+    handler.release.set()
+
+    with pytest.raises(RuntimeError, match="handler failed"):
+        await asyncio.wait_for(run, timeout=TIMEOUT_S)
+
+
+async def test_failing_timer_flush_without_running_worker_raises_in_timer(
+    queue: SizeLimitedQueue[int],
+) -> None:
+    worker = _batching_worker(FailingHandler(), queue)
+    worker._batch_buffer.append(1)
+
+    with pytest.raises(RuntimeError, match="handler failed"):
+        await asyncio.wait_for(worker._flush_after_interval(), timeout=TIMEOUT_S)
+
+
+async def test_cancelling_a_worker_without_timer_error_still_cancels(
+    worker: BatchingWorker[int],
+) -> None:
+    run = asyncio.create_task(worker.run())
+    await asyncio.sleep(INTERVAL_S)
+
+    run.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await run
+    assert run.cancelled()
+
+
+async def test_orchestrator_stops_on_failing_timer_flush(queue: SizeLimitedQueue[int]) -> None:
+    handler = FailingHandler()
+
+    async def forward(item: int) -> None:
+        await queue.put(item)
+
+    async def one_item_then_idle() -> AsyncIterator[int]:
+        yield 1
+        await asyncio.Event().wait()  # never exhausted: only the failure can stop the workflow
+        yield 2
+
+    workers: list[Worker] = [
+        SequentialWorker("input_worker", forward, one_item_then_idle(), [queue]),
+        _batching_worker(handler, queue),
+    ]
+    orchestrator = WorkerOrchestrator(workers)
+    stop_event = asyncio.Event()
+
+    await asyncio.wait_for(orchestrator.run(stop_event, TIMEOUT_S, TIMEOUT_S), 3 * TIMEOUT_S)
+
+    assert orchestrator._exceptions == [handler.error]
+    assert not stop_event.is_set()
