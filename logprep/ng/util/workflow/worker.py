@@ -81,9 +81,15 @@ class Worker(Generic[T], ABC):
             case SizeLimitedQueue():
                 while True:
                     item = await self.in_queue.get()
+                    # handle everything already queued before yielding to other tasks
+                    while item is not STOP_SENTINEL:
+                        await self._handle_next(item)
+                        try:
+                            item = self.in_queue.get_nowait()
+                        except asyncio.QueueEmpty:
+                            break
                     if item is STOP_SENTINEL:
-                        break
-                    await self._handle_next(item)
+                        return
                     await asyncio.sleep(0.0)
             case _:
                 raise TypeError(f"Unexpected in_queue type {type(self.in_queue)}")

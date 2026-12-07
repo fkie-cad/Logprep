@@ -238,3 +238,45 @@ async def test_run_returns_only_after_a_running_timer_flush(
     handler.release.set()
     await asyncio.wait_for(run, timeout=TIMEOUT_S)
     assert handler.batches == [[1]]
+
+
+async def test_stop_within_a_burst_of_queued_items_ends_processing_there() -> None:
+    queue: SizeLimitedQueue[int] = SizeLimitedQueue(maxsize=10)
+    recorder = Recorder()
+    worker = SequentialWorker("input_worker", recorder, queue, [])
+    for item in (1, 2):
+        queue.put_nowait(item)
+    await worker.stop()
+    queue.put_nowait(3)  # after the stop sentinel: never handled
+
+    await asyncio.wait_for(worker.run(), timeout=TIMEOUT_S)
+
+    assert recorder.items == [1, 2]
+    assert queue.qsize() == 1
+
+
+async def test_queued_items_are_handled_in_one_burst() -> None:
+    queue: SizeLimitedQueue[int] = SizeLimitedQueue(maxsize=10)
+    handled: list[int] = []
+    other_task_ran_between: list[int] = []
+
+    async def handler(item: int) -> None:
+        handled.append(item)
+
+    async def other_task() -> None:
+        await asyncio.sleep(0)
+        other_task_ran_between.append(len(handled))
+
+    worker = SequentialWorker("input_worker", handler, queue, [])
+    for item in range(5):
+        queue.put_nowait(item)
+    run = asyncio.create_task(worker.run())
+    other = asyncio.create_task(other_task())
+
+    await wait_until(lambda: len(handled) == 5)
+    await other
+    await worker.stop()
+    await asyncio.wait_for(run, timeout=TIMEOUT_S)
+
+    assert handled == list(range(5))
+    assert other_task_ran_between in ([0], [5])  # never in the middle of the burst

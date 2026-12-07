@@ -12,6 +12,7 @@
 * pre_detector: group CIDR matching by their prefix length in `ip_alerter` to improve matching performance  
 * pre_detector: do not parse IPs in `ip_alerter` if no networks to match exist
 * getter: Change return type of `get_yaml` to `FieldValue`
+* ng: workers handle all queued items before yielding to other tasks instead of yielding after each item
 
 ### Bugfix
 * pre_detector: both matching of compressed and uncompressed IPv6 IPs in `ip_alerter` does now work
