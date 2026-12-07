@@ -30,17 +30,12 @@ logger = logging.getLogger("root")
 
 def _print_version(config: "Configuration") -> None:
     print(get_versions_string(config))
-    sys.exit(EXITCODES.SUCCESS)
 
 
 async def _get_configuration(config_paths: tuple[str]) -> Configuration:
-    try:
-        config = await Configuration.from_sources(config_paths)
-        logger.info("Log level set to '%s'", config.logger.level)
-        return config
-    except InvalidConfigurationError as error:
-        logger.error("InvalidConfigurationError: %s", error)
-        sys.exit(EXITCODES.CONFIGURATION_ERROR)
+    config = await Configuration.from_sources(config_paths)
+    logger.info("Log level set to '%s'", config.logger.level)
+    return config
 
 
 @click.group(name="logprep")
@@ -74,14 +69,21 @@ def run(configs: tuple[str], version=None) -> None:
     CONFIG is a path to configuration file (filepath or URL).
     """
 
-    async def _run():
+    async def _run() -> int | str | None:
         if (task := asyncio.current_task()) is not None:
             task.set_name("root")
-        configuration = await _get_configuration(configs)
+
+        try:
+            configuration = await _get_configuration(configs)
+        except InvalidConfigurationError as error:
+            logger.error("InvalidConfigurationError: %s", error)
+            return EXITCODES.CONFIGURATION_ERROR
+
         runner = Runner(configuration)
         with runner.with_configured_logging():
             if version:
                 _print_version(configuration)
+                return EXITCODES.SUCCESS
             for v in get_versions_string(configuration).split("\n"):
                 logger.info(v)
             logger.debug(f"Metric export enabled: {configuration.metrics.enabled}")
@@ -96,16 +98,18 @@ def run(configs: tuple[str], version=None) -> None:
                 await runner.run()
             except SystemExit as error:
                 logger.debug("Exit received with code %s", error.code)
-                sys.exit(error.code)
+                return error.code
             except Exception as error:  # pylint: disable=broad-exception-caught
                 logger.exception("A critical error occurred: %s", error)
-                sys.exit(EXITCODES.ERROR)
+                return EXITCODES.ERROR
+            return EXITCODES.SUCCESS
 
     with asyncio.Runner(loop_factory=uvloop.new_event_loop) as runner:
         handler = partial(asyncio_exception_handler, logger=logger)
         loop = runner.get_loop()
         loop.set_exception_handler(handler)
-        runner.run(_run())
+        exit_code = runner.run(_run())
+    sys.exit(exit_code)
 
 
 if __name__ == "__main__":
