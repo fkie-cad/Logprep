@@ -1,12 +1,22 @@
 ## Upcoming Changes
 ### Breaking
+* pre_detector: no longer silently skip missing mapping files in `ip_alerter` on initialization, but raise exception instead
+* pre_detector: less validation when parsing addresses in `ip_alerter` due to changed parsing method
 
 ### Features
 
 ### Improvements
 * ci: fix flaky kafka broker test
+* pre_detector: use faster address parsing in `ip_alerter`
+* pre_detector: split matching IPs with TTL from permanent IPs in `ip_alerter` to improve CIDR matching performance 
+* pre_detector: group CIDR matching by their prefix length in `ip_alerter` to improve matching performance  
+* pre_detector: do not parse IPs in `ip_alerter` if no networks to match exist
+* getter: Change return type of `get_yaml` to `FieldValue`
 
 ### Bugfix
+* pre_detector: both matching of compressed and uncompressed IPv6 IPs in `ip_alerter` does now work
+* pre_detector: matching of IPv4-mapped IPv6 IPs in `ip_alerter` does now work
+* pre_detector: failed matching of a single IP does no longer cause networks to automatically not match in `ip_alerter`
 
 ## 23.0.0
 ### Breaking

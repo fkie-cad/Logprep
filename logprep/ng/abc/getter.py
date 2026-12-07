@@ -10,6 +10,7 @@ from attrs import define
 from logprep.abc.getter import ContentType
 from logprep.util.getter import Getter as NonNGGetter
 from logprep.util.getter import logger
+from logprep.util.helper import FieldValue
 
 
 @define(kw_only=True)
@@ -39,7 +40,7 @@ class Getter(NonNGGetter, ABC):
                 logger.info("Unexpected content type: %s", content_type)
                 return content
 
-    async def get_yaml(self) -> dict | list:
+    async def get_yaml(self) -> FieldValue:
         """Gets and parses the raw content as yaml"""
         raw, _ = await self._get_raw()
         content = self._resolve_content(raw)
