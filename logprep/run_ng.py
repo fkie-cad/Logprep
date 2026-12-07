@@ -86,8 +86,8 @@ def run(configs: tuple[str], version=None) -> None:
                 return EXITCODES.SUCCESS
             for v in get_versions_string(configuration).split("\n"):
                 logger.info(v)
-            logger.debug(f"Metric export enabled: {configuration.metrics.enabled}")
-            logger.debug(f"Config path: {configs}")
+            logger.debug("Metric export enabled: %s", configuration.metrics.enabled)
+            logger.debug("Config path: %s", configs)
             try:
                 if "pytest" not in sys.modules:
                     # needed for not blocking tests
