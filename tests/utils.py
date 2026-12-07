@@ -59,7 +59,7 @@ class Endpoint(Response):
     url_pattern: str | re.Pattern[str] | None = None
     method: Literal["HEAD", "GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"] = "GET"
     responses: Sequence[Response] | None = None
-    repeat: int | None = True
+    repeat: int = 1
     call_count: int = 0
 
     def get_url(self) -> str | re.Pattern[str]:
@@ -96,15 +96,12 @@ class EndpointRuntimeEvaluator:
 
     def _get_request_iterator(self) -> Generator[Response]:
         if self.endpoint.responses is None:
-            if isinstance(self.endpoint.repeat, int):
-                yield from [self.endpoint] * self.endpoint.repeat
-            else:
-                yield self.endpoint
+            yield from [self.endpoint] * self.endpoint.repeat
         else:
             for res in self.endpoint.responses:
                 yield res
 
-    def aiohttp_callback(
+    def aiointercept_callback(
         self, url: str, json: FieldValue = None, **_kwargs: Any
     ) -> aiointercept.CallbackResult:
         response = self._advance_response(url)

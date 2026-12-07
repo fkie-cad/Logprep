@@ -147,7 +147,7 @@ async def provision_context(
                     item.get_url(),
                     method=item.method,
                     repeat=True,
-                    callback=evaluator.aiohttp_callback,
+                    callback=evaluator.aiointercept_callback,
                 )
 
                 mocked_responses.add_callback(

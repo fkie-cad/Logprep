@@ -1,4 +1,5 @@
 import csv
+import statistics
 from typing import ClassVar
 
 from attrs import define
@@ -12,15 +13,14 @@ class BenchmarkSettings:
 
 
 class BenchmarkEntry:
-    def __init__(self, processor: str, name: str, mode: str, meassures_ns: list[int]):
+    def __init__(self, processor: str, name: str, mode: str, samples_ns: list[int]):
         self.processor = processor
         self.name = name
         self.mode = mode
-        meassures_ns.sort()
-        self.min_value = meassures_ns[0]
-        self.max_value = meassures_ns[-1]
-        self.median_value = meassures_ns[len(meassures_ns) // 2]
-        self.mean_value = sum(meassures_ns) // len(meassures_ns)
+        self.min_value = min(samples_ns)
+        self.max_value = max(samples_ns)
+        self.median_value = statistics.median(samples_ns)
+        self.mean_value = statistics.mean(samples_ns)
 
     def get_csv_line(self):
         return (
