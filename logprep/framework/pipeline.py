@@ -12,7 +12,6 @@ import multiprocessing
 
 # pylint: disable=logging-fstring-interpolation
 import multiprocessing.queues
-import typing
 import warnings
 from ctypes import c_bool
 from datetime import datetime, timezone
@@ -317,7 +316,7 @@ class Pipeline:
                     del event[LOGPREP_ID_FIELD]
                     add_fields_to(
                         event,
-                        {typing.cast(Output.Config, output._config).target_id_field: event_id},
+                        {output.config.target_id_field: event_id},
                         overwrite_target=True,
                     )
                 output.store(event)
@@ -341,11 +340,7 @@ class Pipeline:
                     if event_id is not None:
                         add_fields_to(
                             document,
-                            {
-                                typing.cast(
-                                    Output.Config, self._output[output_name]._config
-                                ).target_id_field: event_id
-                            },
+                            {self._output[output_name].config.target_id_field: event_id},
                             overwrite_target=True,
                         )
                     self._output[output_name].store_custom(document, target)

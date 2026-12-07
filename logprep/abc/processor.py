@@ -254,7 +254,7 @@ class Processor(Component):
             for dotted_field in getattr(rule, "source_fields", []):
                 pop_dotted_field_value(event, dotted_field)
 
-    def _add_extra_event_ids(self, event: dict, rule: "Rule", start: int) -> None:
+    def _add_extra_event_ids(self, event: dict[str, FieldValue], rule: "Rule", start: int) -> None:
         """Assigns derived ids to the extra data documents the rule created."""
         event_id = event.get(LOGPREP_ID_FIELD)
         if not isinstance(event_id, str):

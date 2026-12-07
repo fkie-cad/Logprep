@@ -344,12 +344,12 @@ shared_test_cases = normalize_test_cases(
             "additional_data": {
                 "extras": [
                     {
-                        "pseudonym": PSEUDONYM_1,
+                        "pseudonym": PSEUDONYM_2,
                         "origin": mock.ANY,
                         "@metadata": {"event": {"id": "da1ed570d0e05d8f9d51860a095e0ac6"}},
                     },
                     {
-                        "pseudonym": PSEUDONYM_2,
+                        "pseudonym": PSEUDONYM_1,
                         "origin": mock.ANY,
                         "@metadata": {"event": {"id": "9a73949d3e3f5ac7a9e2c7eb9fb1fbe4"}},
                     },

@@ -3,6 +3,7 @@ New output endpoint types are created by implementing it.
 """
 
 import threading
+import typing
 from abc import abstractmethod
 from copy import deepcopy
 from typing import Any, Optional
@@ -74,7 +75,7 @@ class Output(Connector):
     @property
     def default(self):
         """returns the default parameter"""
-        return self._config.default
+        return self.config.default
 
     @property
     def metric_labels(self) -> dict:
@@ -85,6 +86,14 @@ class Output(Connector):
             "type": self._config.type,
             "name": self.name,
         }
+
+    @property
+    def config(self) -> "Output.Config":
+        """Provides the properly typed configuration object"""
+        return typing.cast(
+            Output.Config,
+            self._config,
+        )
 
     def __init__(self, name: str, configuration: "Connector.Config"):
         super().__init__(name, configuration)
