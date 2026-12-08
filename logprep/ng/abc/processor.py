@@ -42,6 +42,10 @@ class OutputSpec:
 logger = logging.getLogger("Processor")
 
 
+class ProcessingStopped(Exception):
+    """Internal signal that processing was aborted"""
+
+
 class Processor(Component):
     """Abstract Processor Class to define the Interface"""
 
@@ -124,10 +128,13 @@ class Processor(Component):
         """
         self._event = event
         logger.debug("%s processing event %s", self.description, event)
-        if self._bypass_rule_tree:
-            await self._process_all_rules(event.data)
-            return self._event
-        await self._process_rule_tree(event.data, self._rule_tree)
+        try:
+            if self._bypass_rule_tree:
+                await self._process_all_rules(event.data)
+                return self._event
+            await self._process_rule_tree(event.data, self._rule_tree)
+        except ProcessingStopped:
+            pass
         return self._event
 
     @Metric.measure_time(self_arg=1)
@@ -173,9 +180,9 @@ class Processor(Component):
             except ProcessingWarning as error:
                 self._handle_warning_error(event, rule, error)
         except ProcessingCriticalError as error:
-            if self._event is None:
-                raise error
-            self._event.mark_failed(error)  # is needed to prevent wrapping it in itself
+            if self._event is not None:
+                self._event.mark_failed(error)  # is needed to prevent wrapping it in itself
+            raise ProcessingStopped()
         except Exception as error:  # pylint: disable=broad-except
             if self._event is None:
                 raise error

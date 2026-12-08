@@ -361,10 +361,10 @@ class BaseProcessorTestCase(BaseComponentTestCase[ProcessorTypeT], typing.Generi
             side_effect=ProcessingWarning("side effect", rule=self.object.rules[0], event=event),
         ):
             await self.object.process(event)
-        assert len(event.errors) > 0
-        for error in event.errors:
-            assert isinstance(error, ProcessingCriticalError)
-            assert "unexpected type in tag" in error.message, error.message
+        assert len(event.errors) == 1
+        error = event.errors[0]
+        assert isinstance(error, ProcessingCriticalError)
+        assert "unexpected type in tag" in error.message, error.message
 
     async def test_invalid_rule_raises(self, caplog):
         rule_definition = {"filter": "test", "does_not_exist": "test"}
