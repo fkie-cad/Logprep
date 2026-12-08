@@ -26,7 +26,7 @@ from logprep.util.pseudo.encrypter import (
     DualPKCS1HybridCTREncrypter,
     DualPKCS1HybridGCMEncrypter,
 )
-from tests.conftest import File, ProcessorTestCase, to_pytest_params
+from tests.conftest import File, ProcessorTestCase
 from tests.unit.ng.processor.base import BaseProcessorTestCase
 from tests.unit.processor.pseudonymizer.test_pseudonymizer import (
     test_cases as non_ng_test_cases,
@@ -86,7 +86,7 @@ class TestPseudonymizer(BaseProcessorTestCase[Pseudonymizer]):
         else:
             Factory.create({"name": config})
 
-    @pytest.mark.parametrize("case", to_pytest_params(test_cases))
+    @pytest.mark.parametrize("case", test_cases, ids=lambda c: c.id)
     async def test_testcases(
         self,
         case: ProcessorTestCase,
