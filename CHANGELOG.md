@@ -8,10 +8,14 @@
 ### Improvements
 * ci: fix flaky kafka broker test
 * pre_detector: use faster address parsing in `ip_alerter`
-* pre_detector: split matching IPs with TTL from permanent IPs in `ip_alerter` to improve CIDR matching performance 
-* pre_detector: group CIDR matching by their prefix length in `ip_alerter` to improve matching performance  
+* pre_detector: split matching IPs with TTL from permanent IPs in `ip_alerter` to improve CIDR matching performance
+* pre_detector: group CIDR matching by their prefix length in `ip_alerter` to improve matching performance
 * pre_detector: do not parse IPs in `ip_alerter` if no networks to match exist
 * getter: Change return type of `get_yaml` to `FieldValue`
+* standardize Pseudonymizer tests in both NG and non-NG
+* docs: extend `pseudonymizer` documentation with generated test case examples
+* docs: adapt the sphinx test case renderer to support typed file contexts while maintaining backward compatibility
+* docs: enable syntax highlighting based on file extensions for included file contents
 
 ### Bugfix
 * pre_detector: both matching of compressed and uncompressed IPv6 IPs in `ip_alerter` does now work
@@ -48,8 +52,6 @@
 * ci: make push-mirror warn (not fail) and push affected branch only
 * test: improve `string_splitter` test cases
 * docs: adapt `testcase-renderer` to support both legacy and new test case structures
-* test: improve `pseudonymizer` test cases
-* docs: extend `pseudonymizer` documentation with test case examples
 
 ### Bugfix
 * ng: prevent refresh callback failures from interrupting subsequent callbacks
