@@ -48,22 +48,7 @@
                {{ block("Content of ``" ~ spec.path ~ "``", "text", content) | indent(width=3) }}
             {% endif %}
          {% elif spec is endpoint %}
-            {{ block("Endpoint", "yaml", {
-                "method": spec.method,
-                "url": spec.url,
-                "response_status": spec.response_status
-            }) | indent(width=3) }}
-            {% if spec.response_headers is defined and spec.response_headers is not none %}
-               {{ block("Response headers", "yaml", spec.response_headers) | indent(width=3) }}
-            {% endif %}
-            {% if spec.response_json is defined and spec.response_json is not none %}
-               {{ block("Response JSON", "json", spec.response_json) | indent(width=3) }}
-            {% elif spec.response_body is defined and spec.response_body is not none %}
-               {{ block("Response body", "text", spec.response_body) | indent(width=3) }}
-            {% endif %}
-            {% if spec.response_delay is defined and spec.response_delay is not none %}
-               {{ block("Response delay", "yaml", spec.response_delay) | indent(width=3) }}
-            {% endif %}
+            {{- block("Content of ``" ~ spec.url ~ "``", "yaml", spec.response_json) | indent(width=3) }}
          {% endif %}
       {% endfor %}
    {% endif %}
