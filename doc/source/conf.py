@@ -68,7 +68,6 @@ def _register_template_filters(app):
         environment.filters["yaml_pretty"] = _yaml_pretty
         environment.filters["json_pretty"] = _json_pretty
         environment.tests["file"] = lambda value: isinstance(value, File)
-        environment.tests["endpoint"] = lambda value: isinstance(value, Endpoint)
 
 
 def setup(app):

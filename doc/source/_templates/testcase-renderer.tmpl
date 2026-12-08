@@ -47,8 +47,6 @@
                {%- endset %}
                {{ block("Content of ``" ~ spec.path ~ "``", "text", content) | indent(width=3) }}
             {% endif %}
-         {% elif spec is endpoint %}
-            {{- block("Content of ``" ~ spec.url ~ "``", "yaml", spec.response_json) | indent(width=3) }}
          {% endif %}
       {% endfor %}
    {% endif %}
