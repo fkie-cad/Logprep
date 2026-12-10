@@ -22,7 +22,7 @@ import pytest
 from logprep.ng.abc.connector import Connector
 from logprep.ng.abc.event import ErrorEvent, InputMeta, LogEvent
 from logprep.ng.abc.input import Input
-from logprep.ng.abc.output import Output
+from logprep.ng.abc.output import FatalOutputError, Output
 from logprep.util.helper import FieldValue, get_dotted_field_value
 from logprep.util.time import TimeParser
 from tests.conftest import mock_env
@@ -799,3 +799,15 @@ class BaseOutputTestCase(BaseConnectorTestCase[OutputTypeT], typing.Generic[Outp
         assert self.object.metrics.number_of_errors.value == 2
         assert event_with_target.errors == [failure_reason]
         assert event_without_target.errors == [failure_reason]
+
+    async def test_store_reraises_fatal_output_error(self):
+        await self.object.setup()
+        event = self._create_log_event({"message": "test"})
+        fatal = FatalOutputError("client unusable")
+
+        with mock.patch.object(self.object, "_store", side_effect=fatal):
+            with pytest.raises(FatalOutputError) as error:
+                await self.object.store([event])
+
+        assert error.value is fatal
+        assert not event.errors
