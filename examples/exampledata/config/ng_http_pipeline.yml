@@ -57,7 +57,6 @@ output:
     type: confluentkafka_output
     topic: consumer
     flush_timeout: 300
-    send_timeout: 0
     kafka_config:
       bootstrap.servers: 127.0.0.1:9092
       compression.type: none
@@ -72,7 +71,6 @@ error_output:
     type: confluentkafka_output
     topic: errors
     flush_timeout: 300
-    send_timeout: 0
     kafka_config:
       bootstrap.servers: 127.0.0.1:9092
       compression.type: none

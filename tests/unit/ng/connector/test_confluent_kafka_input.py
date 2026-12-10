@@ -1098,15 +1098,20 @@ class TestConfluentKafkaInput(BaseInputTestCase[ConfluentKafkaInput]):
         stored = mock_consumer.store_offsets.call_args.kwargs["offsets"]
         assert [(tp.partition, tp.offset) for tp in stored] == [(3, 1)]
 
-    async def test_shut_down_is_idempotent(self, mock_consumer):
+    async def test_shut_down_is_idempotent(self, mock_consumer, mock_executor):
         await self.object.setup()
         await self.object.shut_down()
-        mock_consumer.close.assert_called_once()
-
-        # a second shutdown must not touch the already released resources
-        self.object._executor = None
         await self.object.shut_down()
         mock_consumer.close.assert_called_once()
+        mock_executor.shutdown.assert_called_once()
+
+    async def test_shut_down_without_setup_does_not_raise(self, mock_consumer):
+        await self.object.shut_down()
+        mock_consumer.close.assert_not_called()
+
+    async def test_kafka_config_is_immutable(self):
+        with pytest.raises(TypeError):
+            self.object.config.kafka_config["client.id"] = "test"
 
     @staticmethod
     def _before_consuming(connector) -> None:
