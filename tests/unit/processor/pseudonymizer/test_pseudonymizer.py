@@ -21,6 +21,9 @@ from tests.conftest import File, ProcessorTestCase
 from tests.unit.processor.base import BaseProcessorTestCase
 
 
+context_keys: list[File] = ...
+
+
 def _custom_regex_mapping_file() -> File:
     source_path = "tests/testdata/unit/pseudonymizer/pseudonymizer_regex_mapping.yml"
     return File(
@@ -42,6 +45,7 @@ example_test_cases: list[ProcessorTestCase] = [
             "event_id": 1234,
             "something": "<pseudonym:8d7e9ea64b00d7df5dd7d4e1c9dde8a0b70815eea27bddb67738502f4ea0d2ee>",
         },
+        context=context_keys,
     ),
     ProcessorTestCase(
         id="pseudonymize_two_fields",
@@ -74,6 +78,7 @@ example_test_cases: list[ProcessorTestCase] = [
                 },
             }
         },
+        context=context_keys,
     ),
     ProcessorTestCase(
         id="match_regex_mapping_with_partial_match",
@@ -226,7 +231,7 @@ test_cases: list[ProcessorTestCase] = [
                 "<pseudonym:08572d32bb4e3aa23a7673fbb633814d62b603bb75b27d8fc9ea4f7b5476478e>"
             ),
         },
-        context=[_custom_regex_mapping_file()],
+        context=[*context_keys, _custom_regex_mapping_file()],
     ),
     ProcessorTestCase(
         id="match replace whole field 2",
@@ -703,6 +708,16 @@ test_cases: list[ProcessorTestCase] = [
     ),
     ProcessorTestCase(
         id="pseudonymize_url_fields_not_in_pseudonymize",
+        processor={
+            **CONFIG,
+            rules: [{
+                "filter": "filter_this: does_not_matter",
+                "pseudonymizer": {"mapping": {"pseudo_this": "RE_WHOLE_FIELD_CAP"}},
+                "url_fields": ["do_not_pseudo_this"],
+            }],
+            "regex_mapping": "regex_mapping.yml"
+        },
+        processor=merge_config_with_rule(CONFIG, rule={...}),
         rule={
             "filter": "filter_this: does_not_matter",
             "pseudonymizer": {"mapping": {"pseudo_this": "RE_WHOLE_FIELD_CAP"}},
@@ -724,16 +739,27 @@ test_cases: list[ProcessorTestCase] = [
     ),
 ]
 
+CONFIG = {
+    "type": "pseudonymizer",
+    "outputs": [{"kafka": "topic"}],
+    "pubkey_analyst": "example_analyst_pub.pem", #  <- File(name=example_analyst_pub.pem, source_path=tests/testdata/unit/pseudonymizer/example_analyst_pub.pem)
+    "pubkey_depseudo": "example_depseudo_pub.pem", # <- source_path=tests/testdata/unit/pseudonymizer/example_depseudo_pub.pem
+    "hash_salt": "a_secret_tasty_ingredient",
+    "rules": ["tests/testdata/unit/pseudonymizer/rules"],
+   #  "regex_mapping": "tests/testdata/unit/pseudonymizer/regex_mapping.yml",
+    "max_cached_pseudonyms": 1000000,
+}
+
 
 class TestPseudonymizer(BaseProcessorTestCase):
     CONFIG = {
         "type": "pseudonymizer",
         "outputs": [{"kafka": "topic"}],
-        "pubkey_analyst": "tests/testdata/unit/pseudonymizer/example_analyst_pub.pem",
-        "pubkey_depseudo": "tests/testdata/unit/pseudonymizer/example_depseudo_pub.pem",
+        "pubkey_analyst": "example_analyst_pub.pem", #  <- File(name=example_analyst_pub.pem, source_path=tests/testdata/unit/pseudonymizer/example_analyst_pub.pem)
+        "pubkey_depseudo": "example_depseudo_pub.pem", # <- source_path=tests/testdata/unit/pseudonymizer/example_depseudo_pub.pem
         "hash_salt": "a_secret_tasty_ingredient",
         "rules": ["tests/testdata/unit/pseudonymizer/rules"],
-        "regex_mapping": "tests/testdata/unit/pseudonymizer/regex_mapping.yml",
+       #  "regex_mapping": "tests/testdata/unit/pseudonymizer/regex_mapping.yml",
         "max_cached_pseudonyms": 1000000,
     }
 
@@ -786,15 +812,18 @@ class TestPseudonymizer(BaseProcessorTestCase):
         config: dict[str, Any] = deepcopy(self.CONFIG)
         config["rules"] = [case.rule]
 
+        
+        
         if case.context:
-            (regex_mapping,) = case.context
-            assert isinstance(regex_mapping, File)
-
-            for key in ("pubkey_analyst", "pubkey_depseudo"):
-                config[key] = str(Path(config[key]).resolve())
-
+            if any(lambda c: isisntance(c, File) and c.name == "regex_mapping.yml", case.context):
+                config["regex_mapping"] = str(tmp_path / regex_mapping.path)
+                
             provision_context(case.context)
-            config["regex_mapping"] = str(tmp_path / regex_mapping.path)
+            # (regex_mapping,) = case.context
+            # assert isinstance(regex_mapping, File)
+
+            # for key in ("pubkey_analyst", "pubkey_depseudo"):
+            #    config[key] = str(Path(config[key]).resolve())
 
         processor = cast(
             Processor,
