@@ -105,15 +105,16 @@ class Output(Connector):
             # TODO ensure to retry forever for retryable errors
             for event in events:
                 if isinstance(event, LogEvent) and event.event_id is not None:
-                    # If multiple outputs are served, this wouldnt work correctly if multiple target_id_field are set,
-                    # as stale data would be retained
+                    # assumes handling through single output or same target_id_field for all outputs
                     add_fields_to(
                         event.data,
                         {self.config.target_id_field: event.event_id},
                         overwrite_target=True,
                     )
             await self._store(events)
-        except Exception as error:
+        except FatalOutputError:
+            raise
+        except Exception as error:  # pylint: disable=broad-exception-caught
             for event in events:
                 if not event.stored and not event.is_failed():
                     event.mark_failed(error)
