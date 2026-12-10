@@ -403,7 +403,7 @@ class WorkerOrchestrator:
         task.add_done_callback(_done)
         return task
 
-    def _create_worker_tasks(self):
+    def _create_worker_tasks(self) -> Sequence[Task]:
         return [self._create_worker_task(worker) for worker in self._workers]
 
     async def run(
@@ -414,30 +414,30 @@ class WorkerOrchestrator:
     ) -> None:
         """
         Start worker tasks and wait for them to finish.
+        Canceling this method cancels and awaits all child tasks.
         """
 
         assert not self._worker_tasks
 
         logger.debug("Starting workers: %s", self._get_current_state())
 
-        self._create_worker_tasks()
+        stop_waiters = [
+            asyncio.create_task(stop_event.wait()),
+            asyncio.create_task(self._internal_stop.wait()),
+        ]
+        spawned_tasks = [*self._create_worker_tasks(), *stop_waiters]
+        try:
+            await asyncio.wait(stop_waiters, return_when=asyncio.FIRST_COMPLETED)
 
-        _, pending = await asyncio.wait(
-            map(asyncio.create_task, [stop_event.wait(), self._internal_stop.wait()]),
-            return_when=asyncio.FIRST_COMPLETED,
-        )
-        for t in pending:
-            t.cancel()
-            try:
-                await t
-            except CancelledError:
-                pass
+            logger.debug("Stopping workers gracefully: %s", self._get_current_state())
 
-        logger.debug("Stopping workers gracefully: %s", self._get_current_state())
+            await self._shut_down(total_shutdown_timeout_s, worker_group_shutdown_timeout_s)
 
-        await self._shut_down(total_shutdown_timeout_s, worker_group_shutdown_timeout_s)
-
-        logger.debug("Workers stopped: %s", self._get_current_state())
+            logger.debug("Workers stopped: %s", self._get_current_state())
+        finally:
+            for task in spawned_tasks:
+                task.cancel()
+            await asyncio.gather(*spawned_tasks, return_exceptions=True)
 
         if self._exceptions:
             raise BaseExceptionGroup("Workers failed", self._exceptions)

@@ -173,6 +173,26 @@ async def test_orchestrator_passes_items_through_the_chain_and_stops_on_the_stop
     assert collector.items == [1, 2]
 
 
+async def test_cancelling_the_orchestrator_cancels_and_awaits_its_tasks(
+    handler: BlockingHandler, queue: SizeLimitedQueue[int], worker: BatchingWorker[int]
+) -> None:
+    tasks_before = asyncio.all_tasks()
+    workers: list[Worker] = [
+        SequentialWorker("input_worker", queue.put, async_iter(1, 2), [queue]),
+        worker,
+    ]
+    run = asyncio.create_task(
+        WorkerOrchestrator(workers).run(asyncio.Event(), TIMEOUT_S, TIMEOUT_S)
+    )
+    await asyncio.wait_for(handler.started.wait(), timeout=TIMEOUT_S)
+
+    run.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await run
+
+    assert asyncio.all_tasks() == tasks_before
+
+
 async def test_flushes_when_the_batch_is_full(
     worker: BatchingWorker[int], handler: BlockingHandler
 ) -> None:
