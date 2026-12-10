@@ -6,11 +6,20 @@ This section contains the connection settings for ConfluentKafka, the default
 topic and the flush timeout.
 
 This connector uses the synchronous producer as a batch needs no asynchronous callbacks.
-Each batch is produced with :code:`produce_batch` and flushed
-once on a single dedicated thread, which owns the producer exclusively.
+Each batch is produced with :code:`produce_batch` and flushed on a single dedicated
+thread, which also closes the producer.
+The metadata request of the health check runs on a thread of its own,
+so a flush waiting for delivery does not block it.
+librdkafka allows concurrent calls and only binds callbacks to the thread that polls or flushes.
 Delivery reports are served by that flush, so events are marked stored or failed before
 :code:`store` returns.
-Message headers are not supported by :code:`produce_batch`.
+
+By default a batch waits until every message is delivered, while librdkafka retries
+with backoff and reconnects on its own.
+A broker outage stalls the batch and applies backpressure towards the input.
+Errors that cannot succeed on retry (e.g. message too large) fail the affected events right away.
+Set :code:`message.timeout.ms` in :code:`kafka_config` to fail undelivered events
+after a fixed time instead.
 
 Example
 ^^^^^^^
@@ -21,7 +30,6 @@ Example
       my_confluent_kafka_output:
         type: confluentkafka_output
         topic: my_default_topic
-        flush_timeout: 30
         kafka_config:
             bootstrap.servers: "127.0.0.1:9092,127.0.0.1:9093"
             compression.type: "gzip"
@@ -31,8 +39,10 @@ Example
 
 import asyncio
 import logging
+import threading
+import time
 import typing
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from functools import cached_property, partial
 from socket import getfqdn
@@ -41,8 +51,8 @@ from types import MappingProxyType
 from attrs import define, field, validators
 from confluent_kafka import KafkaError, KafkaException, Message, Producer
 
-from logprep.metrics.metrics import GaugeMetric, Metric
-from logprep.ng.abc.event import OutputEvent
+from logprep.metrics.metrics import CounterMetric, GaugeMetric, HistogramMetric, Metric
+from logprep.ng.abc.event import LogEvent, OutputEvent
 from logprep.ng.abc.output import FatalOutputError, Output
 from logprep.util.environ import ENV_VARS
 from logprep.util.validators import keys_in_validator
@@ -53,10 +63,40 @@ DEFAULT_CONFIG = {
     "compression.codec": "none",
     "queue.buffering.max.messages": "100000",
     "statistics.interval.ms": "1000",
+    "message.timeout.ms": "0",
 }
+
+_CALLBACK_KEYS = (
+    "logger",
+    "error_cb",
+    "stats_cb",
+    "throttle_cb",
+    "oauth_cb",
+    "on_delivery",
+    "dr_cb",
+    "dr_msg_cb",
+)
+"""Callback properties, which a yaml configuration can and should not provide"""
+
+REJECTED_CONFIG = {
+    "enable.idempotence": "use enable_idempotence instead",
+    "transactional.id": "transactions are not supported",
+} | {key: "callbacks cannot be configured" for key in _CALLBACK_KEYS}
+"""Keys not allowed to be set & corresponding hint"""
+
+
+def _validate_supported_options(_, attribute, kafka_config: Mapping[str, str]) -> None:
+    rejected = kafka_config.keys() & REJECTED_CONFIG.keys()
+    if rejected:
+        reasons = "; ".join(f"{key}: {REJECTED_CONFIG[key]}" for key in sorted(rejected))
+        raise ValueError(f"{attribute.name} contains unsupported entries: {reasons}")
+
 
 _MISSING_STATISTIC = 0
 """Reported for a statistic librdkafka does not include"""
+
+_FLUSH_SLICE_S = 1.0
+"""How often a flush checks whether to give up early"""
 
 logger = logging.getLogger("KafkaOutput")
 
@@ -67,7 +107,7 @@ class ConfluentKafkaOutput(Output):
     """A kafka connector that serves as output connector."""
 
     @define(kw_only=True, slots=False)
-    class Metrics(Output.Metrics):
+    class Metrics(Output.Metrics):  # pylint: disable=too-many-instance-attributes
         """Metrics for ConfluentKafkaOutput"""
 
         librdkafka_age: GaugeMetric = field(
@@ -162,6 +202,22 @@ class ConfluentKafkaOutput(Output):
         """Total number of message bytes (including framing, such as per-Message framing and
         MessageSet/batch framing) transmitted to Kafka brokers"""
 
+        number_of_serialization_errors: CounterMetric = field(
+            factory=lambda: CounterMetric(
+                description="Number of events that could not be serialized",
+                name="confluent_kafka_output_number_of_serialization_errors",
+            )
+        )
+        """Number of events that could not be serialized"""
+
+        send_time_per_batch: HistogramMetric = field(
+            factory=lambda: HistogramMetric(
+                description="Time in seconds to store one batch of events",
+                name="confluent_kafka_output_send_time_per_batch",
+            )
+        )
+        """Time in seconds to store one batch of events"""
+
     @define(kw_only=True, slots=False)
     class Config(Output.Config):
         """Kafka output connector specific configurations"""
@@ -169,16 +225,24 @@ class ConfluentKafkaOutput(Output):
         topic: str = field(validator=validators.instance_of(str))
         """The topic into which the processed events should be written to."""
 
-        flush_timeout: float = field(
-            validator=(validators.instance_of(float), validators.gt(0)),
-            converter=float,
-            default=30.0,
-        )
+        enable_idempotence: bool = field(default=True, validator=validators.instance_of(bool))
         """
-        Maximum number of seconds to wait for all events of a batch to be delivered.
-        Events not delivered by then are purged from the producer and marked as failed.
-        Messages already sent to the broker may still have been written, so a retry
-        can produce duplicates. Defaults to 30.
+        Eliminates duplicates caused by librdkafka's own retries and keeps the message order.
+        Requires :code:`acks` to be :code:`all` and at most 5 in-flight requests per connection;
+        conflicting :code:`kafka_config` entries fail the setup.
+        Disable it for brokers < 2.8 with ACLs enabled but no :code:`IdempotentWrite` permission,
+        or for topics with a message format before v2.
+        Messages timed out by :code:`message.timeout.ms` or purged on cancellation or shutdown,
+        and events reprocessed after a restart can still be duplicated.
+        Defaults to :code:`true`.
+        """
+
+        use_event_id_as_key: bool = field(default=False, validator=validators.instance_of(bool))
+        """
+        Uses the event id as message key, so consumers can identify duplicates by key.
+        Keyed messages are spread over all partitions of a topic instead of sticking to
+        one, which reduces batching.
+        Defaults to :code:`false`.
         """
 
         kafka_config: MappingProxyType[str, str] = field(
@@ -189,6 +253,7 @@ class ConfluentKafkaOutput(Output):
                     value_validator=validators.instance_of(str),
                 ),
                 partial(keys_in_validator, expected_keys=["bootstrap.servers"]),
+                _validate_supported_options,
             ),
             converter=MappingProxyType,
         )
@@ -198,9 +263,10 @@ class ConfluentKafkaOutput(Output):
         - bootstrap.servers (STRING): a comma separated list of kafka brokers
 
         "client.id" defaults to the POD_NAME environment variable, else the host's FQDN.
+        Some keys are rejected, see :code:`REJECTED_CONFIG`.
 
         For additional configuration options see the official:
-        `librdkafka configuration <https://github.com/edenhill/librdkafka/blob/master/CONFIGURATION.md>`_.
+        `librdkafka docs <https://github.com/edenhill/librdkafka/blob/master/CONFIGURATION.md>`_.
 
         .. datatemplate:import-module:: logprep.ng.connector.confluent_kafka.output
             :template: defaults-renderer.tmpl
@@ -216,16 +282,21 @@ class ConfluentKafkaOutput(Output):
            - Regularly rotate your Kafka credentials and secrets.
         """
 
-    __slots__ = ["_producer", "_executor", "_fatal_error"]
+    __slots__ = ["_producer", "_executor", "_fatal_error", "_stopping"]
 
     _producer: Producer
     _executor: ThreadPoolExecutor
+    """Single thread for producing, flushing and closing via the producer"""
+
+    _fatal_error: KafkaError | None
+    """Propagates error from threaded error callback to the caller of `store`"""
 
     def __init__(self, name: str, configuration: "ConfluentKafkaOutput.Config"):
         super().__init__(name, configuration)
         self._producer = None  # type: ignore[assignment]
         self._executor = None  # type: ignore[assignment]
         self._fatal_error: KafkaError | None = None
+        self._stopping = threading.Event()
 
     @cached_property
     def config(self) -> Config:
@@ -246,7 +317,8 @@ class ConfluentKafkaOutput(Output):
             "error_cb": self._error_callback,
         }
         client_id = {"client.id": ENV_VARS.get("POD_NAME") or getfqdn()}
-        return DEFAULT_CONFIG | client_id | self.config.kafka_config | callbacks
+        idempotence = {"enable.idempotence": "true" if self.config.enable_idempotence else "false"}
+        return DEFAULT_CONFIG | client_id | self.config.kafka_config | idempotence | callbacks
 
     def _error_callback(self, error: KafkaError) -> None:
         """librdkafka recovers from non-fatal errors itself. A fatal one fails the next
@@ -291,26 +363,49 @@ class ConfluentKafkaOutput(Output):
         """Run a blocking producer call on the producer thread"""
         return await asyncio.get_running_loop().run_in_executor(self._executor, func)
 
-    @Metric.measure_time()
+    @Metric.measure_time(metric_name="processing_time_per_event")
+    @Metric.measure_time(metric_name="send_time_per_batch")
     async def _store(self, events: Sequence[OutputEvent]) -> None:
-        await self._run(partial(self._produce_and_flush, events))
+        abort = threading.Event()
+        try:
+            await self._run(partial(self._produce_and_flush, events, abort))
+        except asyncio.CancelledError:
+            abort.set()
+            raise
         if self._fatal_error is not None:
             raise FatalOutputError.from_message(
                 self, f"kafka client failed fatally: {self._fatal_error}"
             )
 
-    def _produce_and_flush(self, events: Sequence[OutputEvent]) -> None:
+    def _produce_and_flush(self, events: Sequence[OutputEvent], abort: threading.Event) -> None:
         """Produce all events and wait until each one is delivered, failed or purged"""
         for topic, topic_events in self._group_by_topic(events).items():
             self._produce_batch(topic, topic_events)
-        remaining = self._producer.flush(self.config.flush_timeout)
+        remaining = self._flush(abort)
         if remaining:
-            logger.error(
-                "%d messages not delivered within %.1fs, purging them",
-                remaining,
-                self.config.flush_timeout,
-            )
+            logger.error("%d messages not delivered, purging them", remaining)
             self._purge()
+
+    def _flush(self, abort: threading.Event) -> int:
+        """Wait until delivered or failed, in slices to react to an abort or stop.
+        Returns the number of undelivered messages."""
+        start = time.monotonic()
+        stalled = False
+
+        while True:
+            remaining = self._producer.flush(_FLUSH_SLICE_S)
+
+            if remaining == 0:
+                if stalled:
+                    logger.info("messages delivered after %.1fs", time.monotonic() - start)
+                return 0
+
+            if abort.is_set() or self._stopping.is_set():
+                return remaining
+
+            if not stalled:
+                logger.warning("%d messages not delivered yet, waiting for delivery", remaining)
+                stalled = True
 
     def _group_by_topic(self, events: Sequence[OutputEvent]) -> dict[str, list[OutputEvent]]:
         by_topic: dict[str, list[OutputEvent]] = {}
@@ -327,15 +422,23 @@ class ConfluentKafkaOutput(Output):
             try:
                 value = self._encoder.encode(event.data)
             except Exception as error:  # pylint: disable=broad-exception-caught
+                logger.info("failed to serialize event", exc_info=True)
+                self._metrics.number_of_serialization_errors.inc(1)
                 event.mark_failed(error)
                 continue
-            messages.append({"value": value, "callback": partial(self._on_delivery, event)})
+            message = {"value": value, "callback": partial(self._on_delivery, event)}
+            # TODO changes with #1093 as all relevant forms of OutputEvent will carry an event_id
+            if self.config.use_event_id_as_key and isinstance(event, LogEvent) and event.event_id:
+                message["key"] = event.event_id
+            messages.append(message)
             produced.append(event)
         if not messages:
             return
         try:
             self._producer.produce_batch(topic, messages)
         except Exception as error:  # pylint: disable=broad-exception-caught
+            # failing here leaves no message queued, so no late delivery report follows
+            logger.error("failed to produce %d messages to %s", len(messages), topic, exc_info=True)
             for event in produced:
                 event.mark_failed(error)
             return
@@ -357,14 +460,14 @@ class ConfluentKafkaOutput(Output):
             event.stored = True
 
     async def health(self) -> bool:  # type: ignore[override]
-        """Ask the broker whether the default topic exists.
-        Runs on the producer thread, so it waits for a running flush."""
-        if not await super().health():
+        """Ask the broker whether the default topic exists. Unhealthy after a fatal error.
+        Not run on the producer thread, so a flush waiting for delivery does not block it."""
+        if self._fatal_error is not None or not await super().health():
             return False
 
         try:
-            metadata = await self._run(
-                partial(self._producer.list_topics, timeout=self.config.health_timeout)
+            metadata = await asyncio.to_thread(
+                self._producer.list_topics, timeout=self.config.health_timeout
             )
         except KafkaException as error:
             self._metrics.number_of_errors.inc(1)
@@ -384,24 +487,23 @@ class ConfluentKafkaOutput(Output):
             raise FatalOutputError.from_error(
                 self, error, "could not setup kafka producer"
             ) from error
-        # all further producer calls run on this thread, see module docstring
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix=self.name)
         await super().setup()
 
     async def shut_down(self) -> None:
-        """Deliver pending messages within `flush_timeout`, then close the producer"""
+        """Stop a flush waiting for delivery, drop undelivered messages, close the producer.
+        Also called after a failed setup; the component is not set up again afterwards."""
+        self._stopping.set()  # a store still waiting would block the producer thread otherwise
         if self._producer is not None:
             await self._run(self._close_producer)
-            self._producer = None  # type: ignore[assignment]
-        if self._executor is not None:
             self._executor.shutdown()
-            self._executor = None  # type: ignore[assignment]
         await super().shut_down()
 
     def _close_producer(self) -> None:
-        remaining = self._producer.flush(self.config.flush_timeout)
-        if remaining:
+        self._producer.poll(0)  # serve pending events which would mess with `len`
+        if remaining := len(self._producer):
+            # every store waits for its messages, so only an aborted store leaves some behind
             self._metrics.number_of_errors.inc(remaining)
-            logger.error("%d messages lost on shutdown", remaining)
+            logger.error("%d messages not delivered on shutdown, purging them", remaining)
             self._purge()
         self._producer.close()

@@ -77,12 +77,19 @@ _ENFORCED_CONFIG = {
 }
 """Enforced kafka configuration closely linked to our implementation"""
 
-REJECTED_CONFIG = {
-    "session.timeout.ms": "set group.consumer.session.timeout.ms on the broker (KIP-848)",
-    "heartbeat.interval.ms": "set group.consumer.heartbeat.interval.ms on the broker (KIP-848)",
-    "partition.assignment.strategy": "use group.remote.assignor instead (KIP-848)",
-    "group.protocol.type": "not applicable to the consumer group protocol (KIP-848)",
-} | {key: f'enforced as "{value}"' for key, value in _ENFORCED_CONFIG.items()}
+_CALLBACK_KEYS = ("logger", "error_cb", "stats_cb", "throttle_cb", "oauth_cb", "on_commit")
+"""Callback properties, which a yaml configuration can and should not provide"""
+
+REJECTED_CONFIG = (
+    {
+        "session.timeout.ms": "set group.consumer.session.timeout.ms on the broker (KIP-848)",
+        "heartbeat.interval.ms": "set group.consumer.heartbeat.interval.ms on the broker (KIP-848)",
+        "partition.assignment.strategy": "use group.remote.assignor instead (KIP-848)",
+        "group.protocol.type": "not applicable to the consumer group protocol (KIP-848)",
+    }
+    | {key: f'enforced as "{value}"' for key, value in _ENFORCED_CONFIG.items()}
+    | {key: "callbacks cannot be configured" for key in _CALLBACK_KEYS}
+)
 """Keys not allowed to be set & corresponding hint"""
 
 _DRAIN_TIMEOUT_HEADROOM_S = 10.0

@@ -122,7 +122,6 @@ output:
     type: confluentkafka_output
     default: false
     topic: producer
-    flush_timeout: 300
     kafka_config:
       bootstrap.servers: 127.0.0.1:9092
       statistics.interval.ms: "60000"
@@ -130,7 +129,6 @@ error_output:
   kafka_error_output:
     type: confluentkafka_output
     topic: errors
-    flush_timeout: 300
     kafka_config:
       bootstrap.servers: 127.0.0.1:9092
       compression.type: none
