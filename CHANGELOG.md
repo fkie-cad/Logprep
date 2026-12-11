@@ -12,6 +12,8 @@
 * pre_detector: group CIDR matching by their prefix length in `ip_alerter` to improve matching performance  
 * pre_detector: do not parse IPs in `ip_alerter` if no networks to match exist
 * getter: Change return type of `get_yaml` to `FieldValue`
+* domain_resolver: remove unused `caplog` from tests
+* domain_resolver: adding `test_cases` to both ng and non-ng tests 
 
 ### Bugfix
 * pre_detector: both matching of compressed and uncompressed IPv6 IPs in `ip_alerter` does now work
@@ -19,6 +21,7 @@
 * pre_detector: failed matching of a single IP does no longer cause networks to automatically not match in `ip_alerter`
 * ng: logging from threads without an event loop no longer raises
 * processor: fix handling of present non-string elements in an event tag-list
+* domain_resolver: fix parsing domains without schema that have a port
 
 ## 23.0.0
 ### Breaking

@@ -1,6 +1,7 @@
 # pylint: disable=missing-docstring
 # pylint: disable=protected-access
 import logging
+import re
 from copy import deepcopy
 from typing import cast
 from unittest import mock
@@ -53,6 +54,31 @@ example_test_cases = [
 ]
 
 
+test_cases = [
+    *example_test_cases,
+    pytest.param(
+        {
+            "filter": "fqdn",
+            "domain_resolver": {"source_fields": ["fqdn"]},
+            "description": "",
+        },
+        {"fqdn": "google.de:123"},
+        {"fqdn": "google.de:123", "resolved_ip": "1.2.3.4"},
+        id="domain without schema and with port is parsed correctly",
+    ),
+    pytest.param(
+        {
+            "filter": "fqdn",
+            "domain_resolver": {"source_fields": ["fqdn"]},
+            "description": "",
+        },
+        {"fqdn": "google.de:123/foo"},
+        {"fqdn": "google.de:123/foo", "resolved_ip": "1.2.3.4"},
+        id="domain without schema and with port and path is parsed correctly",
+    ),
+]
+
+
 class TestDomainResolver(BaseProcessorTestCase):
     def setup_method(self):
         super().setup_method()
@@ -81,11 +107,17 @@ class TestDomainResolver(BaseProcessorTestCase):
         "logprep_domain_resolver_no_nameserver",
     ]
 
-    @pytest.mark.parametrize("rule, event, expected,", example_test_cases)
+    @pytest.mark.parametrize(["rule", "event", "expected"], test_cases)
     def test_testcases(self, rule, event, expected):
         self._load_rule(rule)
         self.object.setup()
-        self.object.process(event)
+
+        if re.match(r"^google\.de(:|/|$)", event.get("fqdn", "")):
+            with mock.patch.object(self.object._dns_resolver, "resolve") as mock_resolve:
+                self._mock_resolve_answer("1.2.3.4", mock_resolve)
+                self.object.process(event)
+        else:
+            self.object.process(event)
 
         assert event == expected
 
