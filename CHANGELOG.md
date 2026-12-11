@@ -16,6 +16,7 @@
 * docs: extend `pseudonymizer` documentation with generated test case examples
 * docs: adapt the sphinx test case renderer to support typed file contexts while maintaining backward compatibility
 * docs: enable syntax highlighting based on file extensions for included file contents
+* test: improve `selective_extractor` test cases
 
 ### Bugfix
 * pre_detector: both matching of compressed and uncompressed IPv6 IPs in `ip_alerter` does now work
@@ -52,7 +53,6 @@
 * ci: make push-mirror warn (not fail) and push affected branch only
 * test: improve `string_splitter` test cases
 * docs: adapt `testcase-renderer` to support both legacy and new test case structures
-* test: improve `selective_extractor` test cases
 
 ### Bugfix
 * ng: prevent refresh callback failures from interrupting subsequent callbacks
