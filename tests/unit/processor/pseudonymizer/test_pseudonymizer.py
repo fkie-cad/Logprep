@@ -20,16 +20,16 @@ from logprep.util.pseudo.encrypter import (
 from tests.conftest import File, ProcessorTestCase
 from tests.unit.processor.base import BaseProcessorTestCase
 
-context_files: dict[str, File] = {
-    "analyst_pub": File(
+context_files: list[File] = [
+    File(
         path="tests/testdata/unit/pseudonymizer/example_analyst_pub.pem",
         source_path="tests/testdata/unit/pseudonymizer/example_analyst_pub.pem",
     ),
-    "depseudo_pub": File(
+    File(
         path="tests/testdata/unit/pseudonymizer/example_depseudo_pub.pem",
         source_path="tests/testdata/unit/pseudonymizer/example_depseudo_pub.pem",
     ),
-}
+]
 
 simple_regex_mapping_file = File(
     path="tests/testdata/unit/pseudonymizer/regex_mapping.yml",
@@ -55,7 +55,7 @@ example_test_cases: list[ProcessorTestCase] = [
             "event_id": 1234,
             "something": "<pseudonym:8d7e9ea64b00d7df5dd7d4e1c9dde8a0b70815eea27bddb67738502f4ea0d2ee>",
         },
-        context=[*context_files.values(), simple_regex_mapping_file],
+        context=[*context_files, simple_regex_mapping_file],
     ),
     ProcessorTestCase(
         id="pseudonymize_two_fields",
@@ -88,7 +88,7 @@ example_test_cases: list[ProcessorTestCase] = [
                 },
             }
         },
-        context=[*context_files.values(), simple_regex_mapping_file],
+        context=[*context_files, simple_regex_mapping_file],
     ),
     ProcessorTestCase(
         id="match_regex_mapping_with_partial_match",
@@ -114,7 +114,7 @@ example_test_cases: list[ProcessorTestCase] = [
                 },
             }
         },
-        context=[*context_files.values(), simple_regex_mapping_file],
+        context=[*context_files, simple_regex_mapping_file],
     ),
     ProcessorTestCase(
         id="pseudonymize_url_subdomain",
@@ -137,7 +137,7 @@ example_test_cases: list[ProcessorTestCase] = [
                 ".test.de"
             ),
         },
-        context=[*context_files.values(), simple_regex_mapping_file],
+        context=[*context_files, simple_regex_mapping_file],
     ),
     ProcessorTestCase(
         id="pseudonymize_url_fragment_with_path_and_query",
@@ -163,7 +163,7 @@ example_test_cases: list[ProcessorTestCase] = [
                 "<pseudonym:d95ac3629be3245d3f5e836c059516ad04081d513d2888f546b783d178b02e5a>"
             ),
         },
-        context=[*context_files.values(), simple_regex_mapping_file],
+        context=[*context_files, simple_regex_mapping_file],
     ),
     ProcessorTestCase(
         id="pseudonymize_list_with_two_different_element",
@@ -184,7 +184,7 @@ example_test_cases: list[ProcessorTestCase] = [
                 "<pseudonym:98b611cbecbd6a4533695fad8b40a46210f736ae3ef450fb9c4ab65638397113>",
             ],
         },
-        context=[*context_files.values(), simple_regex_mapping_file],
+        context=[*context_files, simple_regex_mapping_file],
     ),
     ProcessorTestCase(
         id="pseudonymize_one_element_from_list_with_two_different_elements",
@@ -205,7 +205,7 @@ example_test_cases: list[ProcessorTestCase] = [
                 "bar",
             ],
         },
-        context=[*context_files.values(), simple_regex_mapping_file],
+        context=[*context_files, simple_regex_mapping_file],
     ),
 ]
 
@@ -227,7 +227,7 @@ test_cases: list[ProcessorTestCase] = [
             "event_id": 1234,
             "something": "<pseudonym:8d7e9ea64b00d7df5dd7d4e1c9dde8a0b70815eea27bddb67738502f4ea0d2ee>",
         },
-        context=[*context_files.values(), simple_regex_mapping_file],
+        context=[*context_files, simple_regex_mapping_file],
     ),
     ProcessorTestCase(
         id="match replace whole field 1",
@@ -245,7 +245,7 @@ test_cases: list[ProcessorTestCase] = [
                 "<pseudonym:08572d32bb4e3aa23a7673fbb633814d62b603bb75b27d8fc9ea4f7b5476478e>"
             ),
         },
-        context=[*context_files.values(), regex_mapping_file],
+        context=[*context_files, regex_mapping_file],
     ),
     ProcessorTestCase(
         id="match replace whole field 2",
@@ -263,7 +263,7 @@ test_cases: list[ProcessorTestCase] = [
                 "<pseudonym:08572d32bb4e3aa23a7673fbb633814d62b603bb75b27d8fc9ea4f7b5476478e>"
             ),
         },
-        context=[*context_files.values(), regex_mapping_file],
+        context=[*context_files, regex_mapping_file],
     ),
     ProcessorTestCase(
         id="match_capture_group_surrounded",
@@ -283,7 +283,7 @@ test_cases: list[ProcessorTestCase] = [
                 "+KEEP_THIS"
             ),
         },
-        context=[*context_files.values(), regex_mapping_file],
+        context=[*context_files, regex_mapping_file],
     ),
     ProcessorTestCase(
         id="match_capture_group_right",
@@ -302,7 +302,7 @@ test_cases: list[ProcessorTestCase] = [
                 "<pseudonym:e92c1d896e9cac51492a29bc4e6415b20e83d37c4a45e4d65e6c3498cdcc5b4b>"
             ),
         },
-        context=[*context_files.values(), regex_mapping_file],
+        context=[*context_files, regex_mapping_file],
     ),
     ProcessorTestCase(
         id="match_capture_group_left",
@@ -321,7 +321,7 @@ test_cases: list[ProcessorTestCase] = [
                 "+KEEP_THIS"
             ),
         },
-        context=[*context_files.values(), regex_mapping_file],
+        context=[*context_files, regex_mapping_file],
     ),
     ProcessorTestCase(
         id="match_two_capture_groups_covering_match",
@@ -340,7 +340,7 @@ test_cases: list[ProcessorTestCase] = [
                 "<pseudonym:2c868c09bcc9ee59486e915ad2865d33f22b045ea0050215d7f99fd55b12a5d3>"
             ),
         },
-        context=[*context_files.values(), regex_mapping_file],
+        context=[*context_files, regex_mapping_file],
     ),
     ProcessorTestCase(
         id="match_two_capture_groups_with_gap",
@@ -360,7 +360,7 @@ test_cases: list[ProcessorTestCase] = [
                 "<pseudonym:e92c1d896e9cac51492a29bc4e6415b20e83d37c4a45e4d65e6c3498cdcc5b4b>"
             ),
         },
-        context=[*context_files.values(), regex_mapping_file],
+        context=[*context_files, regex_mapping_file],
     ),
     ProcessorTestCase(
         id="pseudonymize_url_subdomain_without_scheme",
@@ -382,7 +382,7 @@ test_cases: list[ProcessorTestCase] = [
                 ".test.de"
             ),
         },
-        context=[*context_files.values(), simple_regex_mapping_file],
+        context=[*context_files, simple_regex_mapping_file],
     ),
     ProcessorTestCase(
         id="pseudonymize_url_path",
@@ -404,7 +404,7 @@ test_cases: list[ProcessorTestCase] = [
                 "<pseudonym:f285389e9dc7921109e18f2f1375b26cb47bbe2981d8399ee7e70c3fd156337f>"
             ),
         },
-        context=[*context_files.values(), simple_regex_mapping_file],
+        context=[*context_files, simple_regex_mapping_file],
     ),
     ProcessorTestCase(
         id="pseudonymize_url_query_values",
@@ -428,7 +428,7 @@ test_cases: list[ProcessorTestCase] = [
                 "<pseudonym:2344d07c391a619a9b16d1e8cfd5252e5aacf93faaf822712948b9a2fd84fce3>"
             ),
         },
-        context=[*context_files.values(), simple_regex_mapping_file],
+        context=[*context_files, simple_regex_mapping_file],
     ),
     ProcessorTestCase(
         id="pseudonymize_url_query_values_substrings",
@@ -454,7 +454,7 @@ test_cases: list[ProcessorTestCase] = [
                 "<pseudonym:49713f9217c2cac56d0e87a6930669f45be876812eff4bd01ec86d6f22578f99>"
             ),
         },
-        context=[*context_files.values(), simple_regex_mapping_file],
+        context=[*context_files, simple_regex_mapping_file],
     ),
     ProcessorTestCase(
         id="pseudonymize_url_subdomain_in_sentence",
@@ -477,7 +477,7 @@ test_cases: list[ProcessorTestCase] = [
                 ".test.de !"
             ),
         },
-        context=[*context_files.values(), simple_regex_mapping_file],
+        context=[*context_files, simple_regex_mapping_file],
     ),
     ProcessorTestCase(
         id="pseudonymize_two_identical_urls_subdomain",
@@ -503,7 +503,7 @@ test_cases: list[ProcessorTestCase] = [
                 ".test.de"
             ),
         },
-        context=[*context_files.values(), simple_regex_mapping_file],
+        context=[*context_files, simple_regex_mapping_file],
     ),
     ProcessorTestCase(
         id="pseudonymize_two_different_urls",
@@ -530,7 +530,7 @@ test_cases: list[ProcessorTestCase] = [
                 ".test.de"
             ),
         },
-        context=[*context_files.values(), simple_regex_mapping_file],
+        context=[*context_files, simple_regex_mapping_file],
     ),
     ProcessorTestCase(
         id="pseudonymize_url_username_password",
@@ -555,7 +555,7 @@ test_cases: list[ProcessorTestCase] = [
                 ".test.de"
             ),
         },
-        context=[*context_files.values(), simple_regex_mapping_file],
+        context=[*context_files, simple_regex_mapping_file],
     ),
     ProcessorTestCase(
         id="pseudonymize_url_fragment",
@@ -577,7 +577,7 @@ test_cases: list[ProcessorTestCase] = [
                 "<pseudonym:d95ac3629be3245d3f5e836c059516ad04081d513d2888f546b783d178b02e5a>"
             ),
         },
-        context=[*context_files.values(), simple_regex_mapping_file],
+        context=[*context_files, simple_regex_mapping_file],
     ),
     ProcessorTestCase(
         id="pseudonymize_url_except_port",
@@ -599,7 +599,7 @@ test_cases: list[ProcessorTestCase] = [
                 "<pseudonym:d95ac3629be3245d3f5e836c059516ad04081d513d2888f546b783d178b02e5a>"
             ),
         },
-        context=[*context_files.values(), simple_regex_mapping_file],
+        context=[*context_files, simple_regex_mapping_file],
     ),
     ProcessorTestCase(
         id="pseudonymize_no_valid_html",
@@ -622,7 +622,7 @@ test_cases: list[ProcessorTestCase] = [
                 ".correct.de"
             ),
         },
-        context=[*context_files.values(), simple_regex_mapping_file],
+        context=[*context_files, simple_regex_mapping_file],
     ),
     ProcessorTestCase(
         id="pseudonymize_multiple_url_fields",
@@ -654,7 +654,7 @@ test_cases: list[ProcessorTestCase] = [
                 ".this.de"
             ),
         },
-        context=[*context_files.values(), simple_regex_mapping_file],
+        context=[*context_files, simple_regex_mapping_file],
     ),
     ProcessorTestCase(
         id="pseudonymize_url_and_cap_groups",
@@ -679,7 +679,7 @@ test_cases: list[ProcessorTestCase] = [
                 ".this.de SOMETHING"
             ),
         },
-        context=[*context_files.values(), regex_mapping_file],
+        context=[*context_files, regex_mapping_file],
     ),
     ProcessorTestCase(
         id="pseudonymize_list_with_one_element",
@@ -699,7 +699,7 @@ test_cases: list[ProcessorTestCase] = [
                 "<pseudonym:e008abcd3e050a10853e0c5f694a10e87d693b8cfdb3457e42376cb06ab218ed>"
             ],
         },
-        context=[*context_files.values(), simple_regex_mapping_file],
+        context=[*context_files, simple_regex_mapping_file],
     ),
     ProcessorTestCase(
         id="pseudonymize_list_with_two_equal_element",
@@ -720,7 +720,7 @@ test_cases: list[ProcessorTestCase] = [
                 "<pseudonym:e008abcd3e050a10853e0c5f694a10e87d693b8cfdb3457e42376cb06ab218ed>",
             ],
         },
-        context=[*context_files.values(), simple_regex_mapping_file],
+        context=[*context_files, simple_regex_mapping_file],
     ),
     ProcessorTestCase(
         id="pseudonymize_url_fields_not_in_pseudonymize",
@@ -741,7 +741,7 @@ test_cases: list[ProcessorTestCase] = [
                 "<pseudonym:d95ac3629be3245d3f5e836c059516ad04081d513d2888f546b783d178b02e5a>"
             ),
         },
-        context=[*context_files.values(), regex_mapping_file],
+        context=[*context_files, regex_mapping_file],
     ),
 ]
 
