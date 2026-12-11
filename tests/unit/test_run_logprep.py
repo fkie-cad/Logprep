@@ -18,7 +18,7 @@ from logprep import run_logprep
 from logprep.run_logprep import cli
 from logprep.util.configuration import Configuration, InvalidConfigurationError
 from logprep.util.defaults import EXITCODES
-from tests.conftest import mock_env
+from tests.utils import mock_env
 
 
 @mock.patch("logprep.registry.Registry.set_ng_active", new=lambda _: None)

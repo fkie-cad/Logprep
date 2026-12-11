@@ -12,7 +12,7 @@ from logprep.ng.util.resource_cache import (
     ResourceCache,
     RetrievalContextError,
 )
-from tests.conftest import Endpoint, mock_env
+from tests.utils import Endpoint, mock_env
 
 
 class TestResourceCache:
@@ -83,7 +83,7 @@ class TestResourceCache:
         update_callback = Mock()
         cleanup_callback = Mock()
         uri = f"https://{uuid4()}.dd/foo"
-        endpoint = Endpoint(url=uri, body=resource_content)
+        endpoint = Endpoint(url=uri, body=resource_content, repeat=2)
         provision_context(endpoint)
 
         cache = ResourceCache[str](

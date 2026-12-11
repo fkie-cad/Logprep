@@ -14,7 +14,8 @@ from logprep.ng.processor.generic_resolver.rule import (
 )
 from logprep.ng.util.getter import HttpGetter, RefreshableGetter
 from logprep.util.defaults import ENV_NAME_LOGPREP_GETTER_CONFIG
-from tests.conftest import FIELD_VALUE_TEST_CASES, Endpoint, mock_env
+from tests.conftest import FIELD_VALUE_TEST_CASES
+from tests.utils import Endpoint, mock_env
 
 
 @pytest.fixture(name="rule_definition")

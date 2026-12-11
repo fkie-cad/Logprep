@@ -12,7 +12,7 @@ import pytest
 
 from logprep.ng.abc.event import InputMeta, LogEvent
 from logprep.ng.processor.string_splitter.processor import StringSplitter
-from tests.conftest import ProcessorFailureTestCase, ProcessorTestCase, to_pytest_params
+from tests.conftest import to_pytest_params
 from tests.unit.ng.processor.base import BaseProcessorTestCase
 from tests.unit.processor.string_splitter.test_string_splitter import (
     failure_test_cases as non_ng_failure_test_cases,
@@ -20,6 +20,7 @@ from tests.unit.processor.string_splitter.test_string_splitter import (
 from tests.unit.processor.string_splitter.test_string_splitter import (
     test_cases as non_ng_test_cases,
 )
+from tests.utils import ProcessorFailureTestCase, ProcessorTestCase
 
 test_cases = deepcopy(non_ng_test_cases)
 failure_test_cases = deepcopy(non_ng_failure_test_cases)

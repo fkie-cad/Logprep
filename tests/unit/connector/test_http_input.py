@@ -23,8 +23,8 @@ from logprep.factory_error import InvalidConfigurationError
 from logprep.framework.pipeline_manager import ThrottlingQueue
 from logprep.util.defaults import ENV_NAME_LOGPREP_CREDENTIALS_FILE
 from logprep.util.helper import FieldValue, reduce_field_value
-from tests.conftest import mock_env
 from tests.unit.connector.base import BaseInputTestCase
+from tests.utils import mock_env
 
 
 @pytest.fixture(name="credentials_file_path")
