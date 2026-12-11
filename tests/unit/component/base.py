@@ -48,7 +48,7 @@ class BaseComponentTestCase(ABC):
             recurse=False,
         )
 
-    def test_uses_python_slots(self):
+    def test_uses_python_slots(self, context=None):
         assert isinstance(self.object.__slots__, Iterable)
 
     def test_describe(self):
