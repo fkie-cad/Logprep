@@ -83,7 +83,7 @@ class TestResourceCache:
         update_callback = Mock()
         cleanup_callback = Mock()
         uri = f"https://{uuid4()}.dd/foo"
-        endpoint = Endpoint(url=uri, body=resource_content)
+        endpoint = Endpoint(url=uri, body=resource_content, repeat=2)
         provision_context(endpoint)
 
         cache = ResourceCache[str](
