@@ -12,7 +12,7 @@
 * pre_detector: group CIDR matching by their prefix length in `ip_alerter` to improve matching performance
 * pre_detector: do not parse IPs in `ip_alerter` if no networks to match exist
 * getter: Change return type of `get_yaml` to `FieldValue`
-* standardize Pseudonymizer tests in both NG and non-NG
+* test: standardize `pseudonymizer` tests in both NG and non-NG
 * docs: extend `pseudonymizer` documentation with generated test case examples
 * docs: adapt the sphinx test case renderer to support typed file contexts while maintaining backward compatibility
 * docs: enable syntax highlighting based on file extensions for included file contents

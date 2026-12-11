@@ -17,7 +17,7 @@ from logprep.util.pseudo.encrypter import (
     DualPKCS1HybridCTREncrypter,
     DualPKCS1HybridGCMEncrypter,
 )
-from tests.conftest import File, ProcessorTestCase
+from tests.conftest import File, ProcessorTestCase, provision_context
 from tests.unit.processor.base import BaseProcessorTestCase
 
 context_files: dict[str, File] = {
@@ -750,21 +750,16 @@ class TestPseudonymizer(BaseProcessorTestCase):
     CONFIG = {
         "type": "pseudonymizer",
         "outputs": [{"kafka": "topic"}],
-        "pubkey_analyst": "example_analyst_pub.pem",
-        "pubkey_depseudo": "example_depseudo_pub.pem",
+        # Still required in base tests; absolute paths prevent issues with cwd changes.
+        "pubkey_analyst": str(Path(cast(str, context_files["analyst_pub"].source_path)).resolve()),
+        # Still required in base tests; absolute paths prevent issues with cwd changes.
+        "pubkey_depseudo": str(
+            Path(cast(str, context_files["depseudo_pub"].source_path)).resolve()
+        ),
         "hash_salt": "a_secret_tasty_ingredient",
         "rules": ["tests/testdata/unit/pseudonymizer/rules"],
-        "regex_mapping": simple_regex_mapping_file.source_path,  # still required in base tests
-        "pubkey_analyst": str(
-            Path(
-                "tests/testdata/unit/pseudonymizer/example_analyst_pub.pem",  # still required in base tests
-            ).resolve()
-        ),
-        "pubkey_depseudo": str(
-            Path(
-                "tests/testdata/unit/pseudonymizer/example_depseudo_pub.pem",  # still required in base tests
-            ).resolve()
-        ),
+        # Still required in base tests; use an absolute path to prevent issues with cwd changes.
+        "regex_mapping": str(Path(cast(str, simple_regex_mapping_file.source_path)).resolve()),
         "max_cached_pseudonyms": 1000000,
     }
 
@@ -775,6 +770,16 @@ class TestPseudonymizer(BaseProcessorTestCase):
         "logprep_pseudonymizer_num_cache_entries",
         "logprep_pseudonymizer_cache_load",
     ]
+
+    @pytest.fixture
+    def provision_pseudonymizer_context(self, provision_context, monkeypatch, tmp_path):
+        provision_context([*context_files.values(), simple_regex_mapping_file])
+
+        monkeypatch.setitem(
+            self.CONFIG,
+            "regex_mapping",
+            str(tmp_path / simple_regex_mapping_file.path),
+        )
 
     @pytest.mark.parametrize(
         "config_change, error, msg",
@@ -1175,3 +1180,7 @@ class TestPseudonymizer(BaseProcessorTestCase):
         assert processor.metrics.new_results.value == 1
         assert processor.metrics.cached_results.value == 2
         assert processor.metrics.num_cache_entries.value == 1
+
+    @pytest.mark.usefixtures("provision_pseudonymizer_context")
+    def test_job_cleanup_on_shutdown(self, component_scheduler):
+        return super().test_job_cleanup_on_shutdown(component_scheduler)

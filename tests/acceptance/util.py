@@ -399,7 +399,11 @@ def convert_to_http_config(config: Configuration, endpoint) -> Configuration:
         value["rules"] = [f"{endpoint}/{rule}" for rule in rules]
         for config_key, config_value in value.items():
             if config_key in http_fields:
-                value.update({config_key: f"{endpoint}/{config_value}"})
+                file_path = Path(config_value)
+                if file_path.is_absolute():
+                    file_path = file_path.relative_to(Path.cwd())
+
+                value.update({config_key: f"{endpoint}/{file_path}"})
         processor_config.update({name: value})
         assert True
     return config
