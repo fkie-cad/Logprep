@@ -17,10 +17,9 @@ from logprep.util.pseudo.encrypter import (
     DualPKCS1HybridCTREncrypter,
     DualPKCS1HybridGCMEncrypter,
 )
-from tests.conftest import File, ProcessorTestCase # Comment 3
+from tests.conftest import File, ProcessorTestCase
 from tests.unit.processor.base import BaseProcessorTestCase
 
-# Solution 1
 context_files: dict[str, File] = {
     "analyst_pub": File(
         path="tests/testdata/unit/pseudonymizer/example_analyst_pub.pem",
@@ -33,12 +32,12 @@ context_files: dict[str, File] = {
 }
 
 simple_regex_mapping_file = File(
-    path="regex_mapping.yml",
+    path="tests/testdata/unit/pseudonymizer/regex_mapping.yml",
     source_path="tests/testdata/unit/pseudonymizer/regex_mapping.yml",
 )
 
 regex_mapping_file = File(
-    path="pseudonymizer_regex_mapping.yml",
+    path="tests/testdata/unit/pseudonymizer/pseudonymizer_regex_mapping.yml",
     source_path="tests/testdata/unit/pseudonymizer/pseudonymizer_regex_mapping.yml",
 )
 
@@ -751,13 +750,11 @@ class TestPseudonymizer(BaseProcessorTestCase):
     CONFIG = {
         "type": "pseudonymizer",
         "outputs": [{"kafka": "topic"}],
-        # Solution 1
         "pubkey_analyst": "tests/testdata/unit/pseudonymizer/example_analyst_pub.pem",
         "pubkey_depseudo": "tests/testdata/unit/pseudonymizer/example_depseudo_pub.pem",
         "hash_salt": "a_secret_tasty_ingredient",
         "rules": ["tests/testdata/unit/pseudonymizer/rules"],
-        # apply Solution 1 here as well
-        "regex_mapping": str(Path(cast(str, simple_regex_mapping_file.source_path)).resolve()),
+        "regex_mapping": "tests/testdata/unit/pseudonymizer/regex_mapping.yml",
         "max_cached_pseudonyms": 1000000,
     }
 
@@ -768,16 +765,6 @@ class TestPseudonymizer(BaseProcessorTestCase):
         "logprep_pseudonymizer_num_cache_entries",
         "logprep_pseudonymizer_cache_load",
     ]
-
-    @pytest.fixture
-    def provision_pseudonymizer_context(self, provision_context, monkeypatch, tmp_path):
-        provision_context([*context_files.values(), simple_regex_mapping_file])
-
-        monkeypatch.setitem(
-            self.CONFIG,
-            "regex_mapping",
-            str(tmp_path / simple_regex_mapping_file.path),
-        )
 
     @pytest.mark.parametrize(
         "config_change, error, msg",
@@ -821,9 +808,13 @@ class TestPseudonymizer(BaseProcessorTestCase):
         config["rules"] = [case.rule]
 
         if case.context:
-            # Comment 2
-            if any(isinstance(c, File) and c.path.basename in ("regex_mapping.yml", "pseudonymizer_regex_mapping.yml") for c in case.context):
-                config["regex_mapping"] = c.path
+            for entry in case.context:
+                if isinstance(entry, File) and Path(entry.path).name in (
+                    "regex_mapping.yml",
+                    "pseudonymizer_regex_mapping.yml",
+                ):
+                    config["regex_mapping"] = entry.path
+                    break
 
             provision_context(case.context)
 
@@ -1174,7 +1165,3 @@ class TestPseudonymizer(BaseProcessorTestCase):
         assert processor.metrics.new_results.value == 1
         assert processor.metrics.cached_results.value == 2
         assert processor.metrics.num_cache_entries.value == 1
-
-    @pytest.mark.usefixtures("provision_pseudonymizer_context")
-    def test_job_cleanup_on_shutdown(self, component_scheduler):
-        return super().test_job_cleanup_on_shutdown(component_scheduler)

@@ -29,9 +29,6 @@ from logprep.util.pseudo.encrypter import (
 from tests.conftest import File, ProcessorTestCase
 from tests.unit.ng.processor.base import BaseProcessorTestCase
 from tests.unit.processor.pseudonymizer.test_pseudonymizer import (
-    simple_regex_mapping_file,
-)
-from tests.unit.processor.pseudonymizer.test_pseudonymizer import (
     test_cases as non_ng_test_cases,
 )
 
@@ -44,17 +41,9 @@ class TestPseudonymizer(BaseProcessorTestCase[Pseudonymizer]):
         "outputs": [{"kafka": "topic"}],
         "hash_salt": "a_secret_tasty_ingredient",
         "rules": ["tests/testdata/unit/pseudonymizer/rules"],
-        "regex_mapping": simple_regex_mapping_file.source_path,  # still required in base tests
-        "pubkey_analyst": str(
-            Path(
-                "tests/testdata/unit/pseudonymizer/example_analyst_pub.pem",  # still required in base tests
-            ).resolve()
-        ),
-        "pubkey_depseudo": str(
-            Path(
-                "tests/testdata/unit/pseudonymizer/example_depseudo_pub.pem",  # still required in base tests
-            ).resolve()
-        ),
+        "regex_mapping": "tests/testdata/unit/pseudonymizer/regex_mapping.yml",
+        "pubkey_analyst": "tests/testdata/unit/pseudonymizer/example_analyst_pub.pem",
+        "pubkey_depseudo": "tests/testdata/unit/pseudonymizer/example_depseudo_pub.pem",
         "max_cached_pseudonyms": 1000000,
     }
 
@@ -108,13 +97,13 @@ class TestPseudonymizer(BaseProcessorTestCase[Pseudonymizer]):
         config["rules"] = [case.rule]
 
         if case.context:
-            if any(isinstance(c, File) and c.path == "regex_mapping.yml" for c in case.context):
-                config["regex_mapping"] = str(tmp_path / "regex_mapping.yml")
-            elif any(
-                isinstance(c, File) and c.path == "pseudonymizer_regex_mapping.yml"
-                for c in case.context
-            ):
-                config["regex_mapping"] = str(tmp_path / "pseudonymizer_regex_mapping.yml")
+            for entry in case.context:
+                if isinstance(entry, File) and Path(entry.path).name in (
+                    "regex_mapping.yml",
+                    "pseudonymizer_regex_mapping.yml",
+                ):
+                    config["regex_mapping"] = entry.path
+                    break
 
             provision_context(case.context)
 
