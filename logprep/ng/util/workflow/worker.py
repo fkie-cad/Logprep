@@ -214,7 +214,7 @@ class BatchingWorker(Worker[T], Generic[T]):
             except Exception as error:  # pylint: disable=broad-exception-caught
                 # nobody awaits this timer task: fail the worker task instead
                 if self._run_task is None or self._run_task.done():
-                    logger.error("timer-based flush failed after worker finished", exc_info=error)
+                    logger.exception("timer-based flush failed after worker finished")
                     return
                 self._timer_error = error
                 self._run_task.cancel()
