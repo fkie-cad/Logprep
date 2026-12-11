@@ -14,7 +14,7 @@ import asyncio
 import graphlib
 import logging
 from abc import ABC, abstractmethod
-from asyncio import AbstractEventLoop, CancelledError, Task
+from asyncio import AbstractEventLoop, Task
 from collections import deque
 from collections.abc import (
     AsyncIterator,
@@ -141,9 +141,7 @@ class SequentialWorker(Worker[T], Generic[T]):
 
 
 class BatchingWorker(Worker[T], Generic[T]):
-    """
-    Generic batching worker.
-    """
+    """Worker handling items in batches, flushed when full or once the batch is due."""
 
     def __init__(
         self,
@@ -161,137 +159,69 @@ class BatchingWorker(Worker[T], Generic[T]):
         self._batch_size = config.batch_size
 
         self._batch_buffer: deque[T] = deque()
-
-        self._flush_timer: asyncio.Task[None] | None = None
+        self._flush_deadline: float | None = None
+        """Absolute loop time when the next flush is due (or `None` for an empty batch)"""
         self._flush_lock = asyncio.Lock()
-
-        self._run_task: asyncio.Task | None = None
-        self._timer_error: Exception | None = None
-
-    def _start_timer(self) -> None:
-        """Arm the batch timer, replacing any previous one."""
-        self._cancel_timer_if_needed()
-        self._flush_timer = asyncio.create_task(
-            self._flush_after_interval(), name=f"{self.name}-flush_timer"
-        )
-
-    def _cancel_timer_if_needed(self) -> None:
-        """
-        Cancel the active timer task if it is still pending.
-
-        Avoids cancelling the currently executing timer task to prevent
-        self-cancellation race conditions.
-        """
-        t = self._flush_timer
-        if not t:
-            return
-        if t.done():
-            # _flush_after_interval does not raise; just a precaution
-            exc = t.exception()
-            if exc is not None:
-                logger.error("flush timer task has failed", exc_info=exc)
-            return
-        if t is asyncio.current_task():
-            return
-        t.cancel()
-
-    async def _flush_after_interval(self) -> None:
-        """
-        Timer coroutine responsible for time-based batch flushing.
-
-        Sleeps for the configured interval and flushes the buffered items
-        if the batch has not already been drained by the size trigger.
-        """
-        try:
-            await asyncio.sleep(self._batch_interval_s)
-        except asyncio.CancelledError:
-            return
-
-        if self._batch_buffer:
-            logger.debug("Flushing messages based on timer")
-            try:
-                await self._flush_batch(self._drain())
-            except Exception as error:  # pylint: disable=broad-exception-caught
-                # nobody awaits this timer task: fail the worker task instead
-                if self._run_task is None or self._run_task.done():
-                    logger.exception("timer-based flush failed after worker finished")
-                    return
-                self._timer_error = error
-                self._run_task.cancel()
-
-    def _drain(self) -> list[T]:
-        """
-        Drain the current buffer contents.
-
-        Cancels any active timer and returns a snapshot of buffered items.
-        """
-        batch = list(self._batch_buffer)
-        self._batch_buffer.clear()
-        self._cancel_timer_if_needed()
-        self._flush_timer = None
-        return batch
+        self._flush_failed = False
 
     async def _handle_next(self, item: T) -> None:
-        """
-        Add a single item to the batch buffer.
-
-        May trigger a flush if the size threshold is reached. Starts the
-        batch timer when the first item of a new batch arrives.
-        """
+        if not self._batch_buffer:
+            self._flush_deadline = asyncio.get_running_loop().time() + self._batch_interval_s
         self._batch_buffer.append(item)
-
-        if len(self._batch_buffer) == 1:
-            self._start_timer()
 
         if len(self._batch_buffer) >= self._batch_size:
             logger.debug("Flushing messages based on backlog size")
-            await self._flush_batch(self._drain())
+            await self._flush()
+
+    async def _flush_when_due(self) -> None:
+        loop = asyncio.get_running_loop()
+        while True:
+            deadline = self._flush_deadline
+            if deadline is None:
+                # no deadline set / batch empty; wait one interval
+                await asyncio.sleep(self._batch_interval_s)
+            elif (delay := deadline - loop.time()) > 0:
+                # wake up at the right moment for a flush, but check for an updated deadline
+                assert delay < self._batch_interval_s
+                await asyncio.sleep(delay)
+            else:
+                logger.debug("Flushing messages based on timer")
+                await self._flush()
+
+    async def _flush(self) -> None:
+        async with self._flush_lock:
+            if not self._batch_buffer or self._flush_failed:
+                return
+            batch = list(self._batch_buffer)
+            self._batch_buffer.clear()
+            self._flush_deadline = None
+            try:
+                await self._handler(batch)
+            except Exception:
+                self._flush_failed = True
+                raise  # stops the task group
+        await asyncio.sleep(0)
+
+    async def run(self) -> None:
+        try:
+            # stops the timer if run() fails or is cancelled
+            async with asyncio.TaskGroup() as tasks:
+                timer = tasks.create_task(self._flush_when_due(), name=f"{self.name}-flush_timer")
+                await super().run()
+                await self._flush()
+                async with self._flush_lock:
+                    # never cancel the timer in the middle of a flush
+                    timer.cancel()
+        except ExceptionGroup as group:
+            if len(group.exceptions) == 1:
+                raise group.exceptions[0] from None
+            raise
 
     def __repr__(self):
         elements = [self.name, f"#buffer={len(self._batch_buffer)}"]
         if isinstance(self.in_queue, SizeLimitedQueue):
             elements.append(f"#queue={self.in_queue.qsize()}")
         return f"Worker({', '.join(elements)})"
-
-    async def _flush(self) -> None:
-        """
-        Force flushing of buffered items.
-
-        Drains and processes the current buffer regardless of size or
-        timer state.
-        """
-
-        if self._batch_buffer:
-            logger.debug("Flushing messages based on manual trigger")
-            await self._flush_batch(self._drain())
-
-    async def _flush_batch(self, batch: list[T]) -> None:
-        async with self._flush_lock:
-            await self._handler(batch)
-
-        await asyncio.sleep(0)
-
-    async def run(self) -> None:
-        """
-        Execute the worker processing loop.
-
-        Continuously consumes items until stop_event is set or the task is
-        cancelled. Ensures a final buffer flush during shutdown.
-        """
-        self._run_task = asyncio.current_task()
-        try:
-            await super().run()
-            self._cancel_timer_if_needed()
-            await self._flush()
-            # a timer flush may still be running on its own task, wait for it
-            async with self._flush_lock:
-                pass
-        except CancelledError:
-            if self._timer_error is None:
-                raise
-            assert self._run_task is not None
-            self._run_task.uncancel()
-            raise self._timer_error from None
 
 
 def create_worker_graph(workers: Iterable[Worker]) -> dict[Worker, Sequence[Worker]]:
