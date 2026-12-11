@@ -101,5 +101,5 @@ def decouple_logging_via_queue(handler_name="console") -> Iterator[None]:
     finally:
         listener.stop()
 
-    root.addHandler(console_handler)
-    root.removeHandler(queue_handler)
+        root.addHandler(console_handler)
+        root.removeHandler(queue_handler)

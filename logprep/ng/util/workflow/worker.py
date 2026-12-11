@@ -14,7 +14,7 @@ import asyncio
 import graphlib
 import logging
 from abc import ABC, abstractmethod
-from asyncio import AbstractEventLoop, CancelledError, Task
+from asyncio import AbstractEventLoop, Task
 from collections import deque
 from collections.abc import (
     AsyncIterator,
@@ -141,9 +141,7 @@ class SequentialWorker(Worker[T], Generic[T]):
 
 
 class BatchingWorker(Worker[T], Generic[T]):
-    """
-    Generic batching worker.
-    """
+    """Worker handling items in batches, flushed when full or once the batch is due."""
 
     def __init__(
         self,
@@ -161,119 +159,68 @@ class BatchingWorker(Worker[T], Generic[T]):
         self._batch_size = config.batch_size
 
         self._batch_buffer: deque[T] = deque()
-
-        self._flush_timer: asyncio.Task[None] | None = None
+        self._flush_deadline: float | None = None
+        """Absolute loop time when the next flush is due (or `None` for an empty batch)"""
         self._flush_lock = asyncio.Lock()
-
-    def _start_timer(self) -> None:
-        """Arm the batch timer, replacing any previous one."""
-        self._cancel_timer_if_needed()
-        self._flush_timer = asyncio.create_task(
-            self._flush_after_interval(), name=f"{self.name}-flush_timer"
-        )
-
-    def _cancel_timer_if_needed(self) -> None:
-        """
-        Cancel the active timer task if it is still pending.
-
-        Avoids cancelling the currently executing timer task to prevent
-        self-cancellation race conditions.
-        """
-        t = self._flush_timer
-        if not t:
-            return
-        if t.done():
-            exc = t.exception()
-            if exc is not None:
-                logger.error("flush timer task has failed", exc_info=exc)
-            return
-        if t is asyncio.current_task():
-            return
-        t.cancel()
-
-    async def _flush_after_interval(self) -> None:
-        """
-        Timer coroutine responsible for time-based batch flushing.
-
-        Sleeps for the configured interval and flushes the buffered items
-        if the batch has not already been drained by the size trigger.
-        """
-        try:
-            await asyncio.sleep(self._batch_interval_s)
-        except asyncio.CancelledError:
-            return
-
-        if self._flush_timer is asyncio.current_task():
-            self._flush_timer = None
-        if self._batch_buffer:
-            logger.debug("Flushing messages based on timer")
-            await self._flush_batch(self._drain())
-
-    def _drain(self) -> list[T]:
-        """
-        Drain the current buffer contents.
-
-        Cancels any active timer and returns a snapshot of buffered items.
-        """
-        batch = list(self._batch_buffer)
-        self._batch_buffer.clear()
-        self._cancel_timer_if_needed()
-        self._flush_timer = None
-        return batch
+        self._flush_failed = False
 
     async def _handle_next(self, item: T) -> None:
-        """
-        Add a single item to the batch buffer.
-
-        May trigger a flush if the size threshold is reached. Starts the
-        batch timer when the first item of a new batch arrives.
-        """
+        if not self._batch_buffer:
+            self._flush_deadline = asyncio.get_running_loop().time() + self._batch_interval_s
         self._batch_buffer.append(item)
-
-        if len(self._batch_buffer) == 1:
-            self._start_timer()
 
         if len(self._batch_buffer) >= self._batch_size:
             logger.debug("Flushing messages based on backlog size")
-            await self._flush_batch(self._drain())
+            await self._flush()
+
+    async def _flush_when_due(self) -> None:
+        loop = asyncio.get_running_loop()
+        while True:
+            deadline = self._flush_deadline
+            if deadline is None:
+                # no deadline set / batch empty; wait one interval
+                await asyncio.sleep(self._batch_interval_s)
+            elif (delay := deadline - loop.time()) > 0:
+                # wake up at the right moment for a flush, but check for an updated deadline
+                await asyncio.sleep(delay)
+            else:
+                logger.debug("Flushing messages based on timer")
+                await self._flush()
+
+    async def _flush(self) -> None:
+        async with self._flush_lock:
+            if not self._batch_buffer or self._flush_failed:
+                return
+            batch = list(self._batch_buffer)
+            self._batch_buffer.clear()
+            self._flush_deadline = None
+            try:
+                await self._handler(batch)
+            except Exception:
+                self._flush_failed = True
+                raise  # stops the task group
+        await asyncio.sleep(0)
+
+    async def run(self) -> None:
+        try:
+            # stops the timer if run() fails or is cancelled
+            async with asyncio.TaskGroup() as tasks:
+                timer = tasks.create_task(self._flush_when_due(), name=f"{self.name}-flush_timer")
+                await super().run()
+                await self._flush()
+                async with self._flush_lock:
+                    # never cancel the timer in the middle of a flush
+                    timer.cancel()
+        except ExceptionGroup as group:
+            if len(group.exceptions) == 1:
+                raise group.exceptions[0] from None
+            raise
 
     def __repr__(self):
         elements = [self.name, f"#buffer={len(self._batch_buffer)}"]
         if isinstance(self.in_queue, SizeLimitedQueue):
             elements.append(f"#queue={self.in_queue.qsize()}")
         return f"Worker({', '.join(elements)})"
-
-    async def _flush(self) -> None:
-        """
-        Force flushing of buffered items.
-
-        Drains and processes the current buffer regardless of size or
-        timer state.
-        """
-
-        if self._batch_buffer:
-            logger.debug("Flushing messages based on manual trigger")
-            await self._flush_batch(self._drain())
-
-    async def _flush_batch(self, batch: list[T]) -> None:
-        async with self._flush_lock:
-            await self._handler(batch)
-
-        await asyncio.sleep(0)
-
-    async def run(self) -> None:
-        """
-        Execute the worker processing loop.
-
-        Continuously consumes items until stop_event is set or the task is
-        cancelled. Ensures a final buffer flush during shutdown.
-        """
-        await super().run()
-        self._cancel_timer_if_needed()
-        await self._flush()
-        # a timer flush may still be running on its own task, wait for it
-        async with self._flush_lock:
-            pass
 
 
 def create_worker_graph(workers: Iterable[Worker]) -> dict[Worker, Sequence[Worker]]:
@@ -379,14 +326,13 @@ class WorkerOrchestrator:
                         "Worker task %s failed due to an exception", worker.name, exc_info=exc
                     )
                     self._exceptions.append(exc)
-                    raise exc
             finally:
                 self._internal_stop.set()
 
         task.add_done_callback(_done)
         return task
 
-    def _create_worker_tasks(self):
+    def _create_worker_tasks(self) -> Sequence[Task]:
         return [self._create_worker_task(worker) for worker in self._workers]
 
     async def run(
@@ -397,30 +343,33 @@ class WorkerOrchestrator:
     ) -> None:
         """
         Start worker tasks and wait for them to finish.
+        Canceling this method cancels and awaits all child tasks.
         """
 
         assert not self._worker_tasks
 
         logger.debug("Starting workers: %s", self._get_current_state())
 
-        self._create_worker_tasks()
+        stop_waiters = [
+            asyncio.create_task(stop_event.wait()),
+            asyncio.create_task(self._internal_stop.wait()),
+        ]
+        spawned_tasks = [*self._create_worker_tasks(), *stop_waiters]
+        try:
+            await asyncio.wait(stop_waiters, return_when=asyncio.FIRST_COMPLETED)
 
-        _, pending = await asyncio.wait(
-            map(asyncio.create_task, [stop_event.wait(), self._internal_stop.wait()]),
-            return_when=asyncio.FIRST_COMPLETED,
-        )
-        for t in pending:
-            t.cancel()
-            try:
-                await t
-            except CancelledError:
-                pass
+            logger.debug("Stopping workers gracefully: %s", self._get_current_state())
 
-        logger.debug("Stopping workers gracefully: %s", self._get_current_state())
+            await self._shut_down(total_shutdown_timeout_s, worker_group_shutdown_timeout_s)
 
-        await self._shut_down(total_shutdown_timeout_s, worker_group_shutdown_timeout_s)
+            logger.debug("Workers stopped: %s", self._get_current_state())
+        finally:
+            for task in spawned_tasks:
+                task.cancel()
+            await asyncio.gather(*spawned_tasks, return_exceptions=True)
 
-        logger.debug("Workers stopped: %s", self._get_current_state())
+        if self._exceptions:
+            raise BaseExceptionGroup("Workers failed", self._exceptions)
 
     async def _shut_down(self, total_timeout_s: float, worker_group_timeout_s: float) -> None:
         """
@@ -465,20 +414,16 @@ class WorkerOrchestrator:
             group_tasks = [
                 self._worker_tasks[worker] for worker in group if worker in self._worker_tasks
             ]
+            # failures are collected by the tasks' done callbacks
             try:
                 async with asyncio.timeout(worker_group_timeout_s):
-                    results = await asyncio.gather(*group_tasks, return_exceptions=True)
-
+                    await asyncio.gather(*group_tasks, return_exceptions=True)
             except TimeoutError:
                 logger.error(
                     "Worker group did not stop gracefully after %f seconds and had to be cancelled",
                     worker_group_timeout_s,
                 )
-                results = await asyncio.gather(*group_tasks, return_exceptions=True)
-
-            errors = [result for result in results if isinstance(result, Exception)]
-            if errors:
-                raise ExceptionGroup("Exceptions encountered while stopping workers", errors)
+                await asyncio.gather(*group_tasks, return_exceptions=True)
 
     def _get_current_state(self) -> str:
         return ", ".join(map(str, self._workers))
