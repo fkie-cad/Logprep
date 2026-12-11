@@ -30,7 +30,7 @@ class TestSelectiveExtractor(BaseProcessorTestCase[SelectiveExtractor]):
         "rules": ["tests/testdata/unit/selective_extractor/rules"],
     }
 
-    @pytest.mark.parametrize("case", to_pytest_params(test_cases))
+    @pytest.mark.parametrize("case", test_cases, ids=lambda c: c.id)
     async def test_testcases(self, case: ProcessorTestCase, provision_context):
         rule, expected = case.rule, case.expected
         provision_context(case.context if case.context is not None else {})
@@ -79,7 +79,7 @@ class TestSelectiveExtractor(BaseProcessorTestCase[SelectiveExtractor]):
         else:
             assert event.data == expected
 
-    @pytest.mark.parametrize("case", to_pytest_params(failure_test_cases))
+    @pytest.mark.parametrize("case", failure_test_cases, ids=lambda c: c.id)
     async def test_template_failures(self, case: ProcessorFailureTestCase):
         expected_error = case.expected_error
         assert expected_error is not None
