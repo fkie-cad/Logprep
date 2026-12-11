@@ -400,7 +400,7 @@ class WorkerOrchestrator:
                     len(self._all_worker_tasks),
                     ", ".join(map(asyncio.Task.get_name, unfinished_workers)),
                 )
-                await asyncio.gather(*unfinished_workers, return_exceptions=True)
+                await asyncio.gather(*unfinished_workers)
 
     async def _stop_workers_in_topological_order(self, worker_group_timeout_s: float) -> None:
 
@@ -417,13 +417,13 @@ class WorkerOrchestrator:
             # failures are collected by the tasks' done callbacks
             try:
                 async with asyncio.timeout(worker_group_timeout_s):
-                    await asyncio.gather(*group_tasks, return_exceptions=True)
+                    await asyncio.gather(*group_tasks)
             except TimeoutError:
                 logger.error(
                     "Worker group did not stop gracefully after %f seconds and had to be cancelled",
                     worker_group_timeout_s,
                 )
-                await asyncio.gather(*group_tasks, return_exceptions=True)
+                await asyncio.gather(*group_tasks)
 
     def _get_current_state(self) -> str:
         return ", ".join(map(str, self._workers))
