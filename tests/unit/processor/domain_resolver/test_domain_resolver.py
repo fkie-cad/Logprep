@@ -1,6 +1,7 @@
 # pylint: disable=missing-docstring
 # pylint: disable=protected-access
 import logging
+import re
 from copy import deepcopy
 from typing import cast
 from unittest import mock
@@ -20,7 +21,6 @@ from logprep.processor.domain_resolver.processor import (
 
 from logprep.factory import Factory
 from logprep.util.cache import NOT_CACHED
-from tests.conftest import normalize_test_cases
 from tests.unit.processor.base import BaseProcessorTestCase
 
 EXAMPLE_URL = "http://localhost"
@@ -54,7 +54,7 @@ example_test_cases = [
 ]
 
 
-test_cases = normalize_test_cases(
+test_cases = [
     *example_test_cases,
     pytest.param(
         {
@@ -64,7 +64,6 @@ test_cases = normalize_test_cases(
         },
         {"fqdn": "google.de:123"},
         {"fqdn": "google.de:123", "resolved_ip": "1.2.3.4"},
-        {"resolved_ip": "1.2.3.4"},
         id="domain without schema and with port is parsed correctly",
     ),
     pytest.param(
@@ -75,10 +74,9 @@ test_cases = normalize_test_cases(
         },
         {"fqdn": "google.de:123/foo"},
         {"fqdn": "google.de:123/foo", "resolved_ip": "1.2.3.4"},
-        {"resolved_ip": "1.2.3.4"},
         id="domain without schema and with port and path is parsed correctly",
     ),
-)
+]
 
 
 class TestDomainResolver(BaseProcessorTestCase):
@@ -109,14 +107,14 @@ class TestDomainResolver(BaseProcessorTestCase):
         "logprep_domain_resolver_no_nameserver",
     ]
 
-    @pytest.mark.parametrize(["rule", "event", "expected", "context"], test_cases)
-    def test_testcases(self, rule, event, expected, context):
+    @pytest.mark.parametrize(["rule", "event", "expected"], test_cases)
+    def test_testcases(self, rule, event, expected):
         self._load_rule(rule)
         self.object.setup()
 
-        if "resolved_ip" in context:
+        if re.match(r"^google\.de(:|/|$)", event.get("fqdn", "")):
             with mock.patch.object(self.object._dns_resolver, "resolve") as mock_resolve:
-                self._mock_resolve_answer(context["resolved_ip"], mock_resolve)
+                self._mock_resolve_answer("1.2.3.4", mock_resolve)
                 self.object.process(event)
         else:
             self.object.process(event)

@@ -1,6 +1,7 @@
 # pylint: disable=missing-docstring
 # pylint: disable=protected-access
 import logging
+import re
 from copy import deepcopy
 from typing import cast
 from unittest import mock
@@ -52,16 +53,16 @@ class TestDomainResolver(BaseProcessorTestCase):
         "logprep_domain_resolver_no_nameserver",
     ]
 
-    @pytest.mark.parametrize(["rule", "event", "expected", "context"], test_cases)
-    async def test_testcases(self, rule, event, expected, context):
+    @pytest.mark.parametrize(["rule", "event", "expected"], test_cases)
+    async def test_testcases(self, rule, event, expected):
         await self.object.setup()
         await self._load_rule(rule)
 
         event = LogEvent(event, original=b"", input_meta=InputMeta())
 
-        if "resolved_ip" in context:
+        if re.match(r"^google\.de(:|/|$)", event.data.get("fqdn", "")):
             with mock.patch.object(self.object._dns_resolver, "resolve") as mock_resolve:
-                self._mock_resolve_answer(context["resolved_ip"], mock_resolve)
+                self._mock_resolve_answer("1.2.3.4", mock_resolve)
                 await self.object.process(event)
         else:
             await self.object.process(event)
