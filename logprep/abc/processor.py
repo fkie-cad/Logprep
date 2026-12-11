@@ -26,6 +26,7 @@ from logprep.util.helper import (
     pop_dotted_field_value,
 )
 from logprep.util.rule_loader import RuleLoader
+from logprep.util.typing import is_list_of
 
 if TYPE_CHECKING:
     from logprep.processor.base.rule import Rule  # pragma: no cover
@@ -231,10 +232,11 @@ class Processor(Component):
             if data_error is not None:
                 self._handle_warning_error(event=event, rule=rule, error=data_error)
                 return
-
-            self._apply_rules(event, rule)
-        except ProcessingWarning as error:
-            self._handle_warning_error(event, rule, error)
+            # nested try as _apply_rules might throw ProcessingCriticalError
+            try:
+                self._apply_rules(event, rule)
+            except ProcessingWarning as error:
+                self._handle_warning_error(event, rule, error)
         except ProcessingCriticalError as error:
             if self.result is None:
                 raise error
@@ -288,23 +290,34 @@ class Processor(Component):
         failure_tags: list[str] | None = None,
     ):
         tags = get_dotted_field_value(event, "tags")
+        new_tags: list[FieldValue] = []
         if failure_tags is None:
-            failure_tags = rule.failure_tags
-        if tags is None:
-            new_field = {"tags": sorted(list({*failure_tags}))}
+            new_tags.extend(rule.failure_tags)
         else:
-            tags_list = tags if isinstance(tags, list) else [tags]
-            new_field = {"tags": sorted(list({*tags_list, *failure_tags}))}
-        add_and_overwrite(event, new_field, rule)
+            new_tags.extend(failure_tags)
+        if isinstance(tags, list):
+            new_tags.extend(tags)
+        elif tags is not None:
+            new_tags.append(tags)
+
         if isinstance(error, ProcessingWarning):
-            if error.tags:
-                tags = tags if tags is not None else []
-                tags_list = tags if isinstance(tags, list) else [tags]
-                new_field = {"tags": sorted(list({*error.tags, *tags_list, *failure_tags}))}
-                add_and_overwrite(event, new_field, rule)
+            if isinstance(error.tags, list):
+                new_tags.extend(error.tags)
+            elif error.tags is not None:
+                new_tags.append(error.tags)
             self.result.warnings.append(error)
         else:
             self.result.warnings.append(ProcessingWarning(str(error), rule, event))
+
+        if not is_list_of(new_tags, str):
+            raise ProcessingCriticalError(
+                "Element of unexpected type in tag-list."
+                " Expected elements of type string, but found: "
+                + ", ".join(f"{tag!r}" for tag in new_tags if not isinstance(tag, str)),
+                rule=rule,
+            )
+        new_field = {"tags": sorted(list(set(new_tags)))}
+        add_and_overwrite(event, new_field, rule)
 
     def _has_missing_values(self, event, rule, source_field_dict):
         missing_fields = list(
