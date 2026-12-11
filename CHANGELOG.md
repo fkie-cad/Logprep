@@ -16,6 +16,7 @@
 * docs: extend `pseudonymizer` documentation with generated test case examples
 * docs: adapt the sphinx test case renderer to support typed file contexts while maintaining backward compatibility
 * docs: enable syntax highlighting based on file extensions for included file contents
+* test: improve `selective_extractor` test cases
 
 ### Bugfix
 * pre_detector: both matching of compressed and uncompressed IPv6 IPs in `ip_alerter` does now work
