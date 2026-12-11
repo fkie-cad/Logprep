@@ -16,7 +16,7 @@ import json
 import re
 import shutil
 from collections import deque
-from collections.abc import Generator, Sequence
+from collections.abc import Generator, Iterable, Sequence
 from copy import deepcopy
 from multiprocessing import active_children, set_start_method
 from pathlib import Path
@@ -265,6 +265,13 @@ class ProcessorTestCase:
 @define(kw_only=True, slots=True, frozen=True)
 class ProcessorFailureTestCase(ProcessorTestCase):
     error_message: str
+
+
+def to_pytest_params(
+    test_cases: Iterable[ProcessorTestCase],
+) -> list[ParameterSet]:
+    """Convert processor test cases into pytest ParameterSets."""
+    return [case.case_to_param() for case in test_cases]
 
 
 @pytest.fixture

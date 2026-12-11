@@ -12,12 +12,17 @@ import pytest
 
 from logprep.ng.abc.event import InputMeta, LogEvent
 from logprep.ng.processor.string_splitter.processor import StringSplitter
+from tests.conftest import ProcessorFailureTestCase, ProcessorTestCase, to_pytest_params
 from tests.unit.ng.processor.base import BaseProcessorTestCase
+from tests.unit.processor.string_splitter.test_string_splitter import (
+    failure_test_cases as non_ng_failure_test_cases,
+)
 from tests.unit.processor.string_splitter.test_string_splitter import (
     test_cases as non_ng_test_cases,
 )
 
 test_cases = deepcopy(non_ng_test_cases)
+failure_test_cases = deepcopy(non_ng_failure_test_cases)
 
 
 class TestStringSplitter(BaseProcessorTestCase[StringSplitter]):
@@ -26,14 +31,34 @@ class TestStringSplitter(BaseProcessorTestCase[StringSplitter]):
         "rules": ["tests/testdata/unit/string_splitter/rules"],
     }
 
-    @pytest.mark.parametrize(["rule", "event", "expected", "context"], test_cases)
-    async def test_testcases(self, rule, event, expected, context, provision_context):
-        provision_context(context)
-        config = deepcopy(self.CONFIG)
-        config["rules"] = [rule]
-        event = LogEvent(event, original=b"", input_meta=InputMeta())
+    @pytest.mark.parametrize("case", to_pytest_params(test_cases))
+    async def test_testcases(self, case: ProcessorTestCase, provision_context):
+        if case.context is not None:
+            provision_context(case.context)
 
-        async with self.create_and_setup_processor(config_patch=config) as instance:
-            await instance.process(event)
+        event = LogEvent(case.event, original=b"", input_meta=InputMeta())
 
-        assert event.data["result"] == expected
+        async with self.create_and_setup_processor(
+            config_patch={"rules": [case.rule]}
+        ) as processor:
+            await processor.process(event)
+
+        assert event.data["result"] == case.expected
+
+    @pytest.mark.parametrize("case", to_pytest_params(failure_test_cases))
+    async def test_testcases_failure_handling(
+        self, case: ProcessorFailureTestCase, provision_context
+    ):
+        if case.context is not None:
+            provision_context(case.context)
+
+        event = LogEvent(case.event, original=b"", input_meta=InputMeta())
+
+        async with self.create_and_setup_processor(
+            config_patch={"rules": [case.rule]}
+        ) as processor:
+            result = await processor.process(event)
+
+        assert len(result.warnings) == 1
+        assert re.match(case.error_message, str(result.warnings[0]))
+        assert event.data == case.expected

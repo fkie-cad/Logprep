@@ -36,7 +36,7 @@ from unittest.mock import AsyncMock
 import attrs
 import pytest
 from confluent_kafka import KafkaError, Message, Producer
-from confluent_kafka.admin import AdminClient, NewTopic
+from confluent_kafka.admin import AdminClient, NewTopic, TopicMetadata
 
 from logprep.ng.abc.event import ErrorEvent, LogEvent
 from logprep.ng.connector.confluent_kafka.input import ConfluentKafkaInput
@@ -65,6 +65,17 @@ async def until(predicate: Callable[[], object], seconds: float = 20) -> bool:
             return True
         await asyncio.sleep(0.1)
     return bool(predicate())
+
+
+def wait_for_topic(client: Producer, topic: str) -> TopicMetadata:
+    """Wait until the broker knows `topic`"""
+    deadline = time.monotonic() + TIMEOUT_S
+    while True:
+        metadata = client.list_topics(topic, timeout=TIMEOUT_S).topics[topic]
+        if metadata.error is None:
+            return metadata
+        assert time.monotonic() < deadline, f"topic unusable: {metadata.error}"
+        time.sleep(0.5)
 
 
 @attrs.frozen(order=True)
@@ -99,9 +110,8 @@ def fixture_kafka() -> Iterator[Kafka]:
         broker = producer.list_topics(timeout=TIMEOUT_S).brokers[1]
         bootstrap = f"{broker.host}:{broker.port}"
 
-    # the mock cluster creates the topic on this request
-    metadata = producer.list_topics(topic, timeout=TIMEOUT_S).topics[topic]
-    assert metadata.error is None, f"topic unusable: {metadata.error}"
+    # the mock cluster creates the topic on the first request
+    metadata = wait_for_topic(producer, topic)
     assert len(metadata.partitions) == PARTITIONS, f"{len(metadata.partitions)} partitions"
 
     yield Kafka(bootstrap, topic, producer)

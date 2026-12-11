@@ -21,6 +21,7 @@ from logprep.metrics.metrics import CounterMetric, HistogramMetric
 from logprep.processor.base.exceptions import (
     InvalidRuleDefinitionError,
     ProcessingCriticalError,
+    ProcessingWarning,
 )
 from logprep.processor.base.rule import Rule
 from logprep.util.defaults import RULE_FILE_EXTENSIONS
@@ -278,6 +279,40 @@ class BaseProcessorTestCase(BaseComponentTestCase):
         ):
             result = self.object.process(self.match_all_event)
         assert len(result.errors) > 0, "minimum one error should be in result object"
+
+    @pytest.mark.parametrize(
+        "tags_field",
+        (
+            [None],
+            True,
+            False,
+            [False],
+            42,
+            [42],
+            [[]],
+            [["foo", "bar"]],
+            {},
+            [{}],
+            [{"foo": "bar"}],
+            {"foo": "bar"},
+            [{"foo": "bar"}],
+            ["ok", {"not": "ok"}],
+        ),
+    )
+    def test_invalid_tag_type_raises(self, tags_field):
+        event = deepcopy(self.match_all_event)
+        event["tags"] = tags_field
+
+        with mock.patch.object(
+            self.object,
+            "_apply_rules",
+            side_effect=ProcessingWarning("side effect", rule=self.object.rules[0], event=event),
+        ):
+            result = self.object.process(event)
+        assert len(result.errors) == 1
+        error = result.errors[0]
+        assert isinstance(error, ProcessingCriticalError)
+        assert "unexpected type in tag" in error.message
 
     def test_result_object_has_reference_to_event(self):
         result = self.object.process(self.match_all_event)

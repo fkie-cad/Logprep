@@ -52,7 +52,11 @@ def inject_task_names_in_log_records() -> Iterator[None]:
     def factory(*args, **kwargs):
         record = base_factory(*args, **kwargs)
 
-        task = asyncio.current_task()
+        try:
+            task = asyncio.current_task()
+        except RuntimeError:
+            # from a thread before/after/without an event loop
+            task = None
         record.task_name = task.get_name() if task is not None else None
 
         return record
