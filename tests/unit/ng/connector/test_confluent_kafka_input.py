@@ -29,7 +29,11 @@ from logprep.factory import Factory
 from logprep.factory_error import InvalidConfigurationError
 from logprep.ng.abc.event import ErrorEvent, LogEvent
 from logprep.ng.abc.input import FatalInputError
-from logprep.ng.connector.confluent_kafka.input import ConfluentKafkaInput
+from logprep.ng.connector.confluent_kafka.input import (
+    DEFAULT_CONFIG,
+    REJECTED_CONFIG,
+    ConfluentKafkaInput,
+)
 from logprep.ng.connector.confluent_kafka.input import logger as kafka_input_logger
 from logprep.ng.connector.confluent_kafka.metadata import ConfluentKafkaInputMeta
 from logprep.util.helper import FieldValue
@@ -665,12 +669,24 @@ class TestConfluentKafkaInput(BaseInputTestCase[ConfluentKafkaInput]):
             ("heartbeat.interval.ms", "group.consumer.heartbeat.interval.ms"),
             ("partition.assignment.strategy", "group.remote.assignor"),
             ("group.protocol.type", "not applicable"),
+            ("logger", "callbacks cannot be configured"),
+            ("on_commit", "callbacks cannot be configured"),
         ],
     )
     def test_rejected_kafka_config_names_the_alternative(self, key, guidance):
         kafka_config = {"bootstrap.servers": "testserver:9092", "group.id": "testgroup"}
         with pytest.raises(ValueError, match=re.escape(f"{key}: ") + ".*" + re.escape(guidance)):
             self._create_test_instance(config_patch={"kafka_config": kafka_config | {key: "x"}})
+
+    def test_keys_set_by_logprep_are_rejected(self):
+        set_by_logprep = (
+            self.object._kafka_config.keys()
+            - DEFAULT_CONFIG.keys()
+            - self.object.config.kafka_config.keys()
+            - {"client.id"}
+        )
+        assert set_by_logprep
+        assert set_by_logprep <= REJECTED_CONFIG.keys()
 
     def test_rejected_kafka_config_lists_keys_sorted(self):
         kafka_config = {
@@ -1098,15 +1114,20 @@ class TestConfluentKafkaInput(BaseInputTestCase[ConfluentKafkaInput]):
         stored = mock_consumer.store_offsets.call_args.kwargs["offsets"]
         assert [(tp.partition, tp.offset) for tp in stored] == [(3, 1)]
 
-    async def test_shut_down_is_idempotent(self, mock_consumer):
+    async def test_shut_down_is_idempotent(self, mock_consumer, mock_executor):
         await self.object.setup()
         await self.object.shut_down()
-        mock_consumer.close.assert_called_once()
-
-        # a second shutdown must not touch the already released resources
-        self.object._executor = None
         await self.object.shut_down()
         mock_consumer.close.assert_called_once()
+        mock_executor.shutdown.assert_called_once()
+
+    async def test_shut_down_without_setup_does_not_raise(self, mock_consumer):
+        await self.object.shut_down()
+        mock_consumer.close.assert_not_called()
+
+    async def test_kafka_config_is_immutable(self):
+        with pytest.raises(TypeError):
+            self.object.config.kafka_config["client.id"] = "test"
 
     @staticmethod
     def _before_consuming(connector) -> None:

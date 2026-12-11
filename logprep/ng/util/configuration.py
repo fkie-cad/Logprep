@@ -52,8 +52,6 @@ Configuration File Structure
         kafka:
             type: confluentkafka_output
             topic: producer
-            flush_timeout: 30
-            send_timeout: 2
             kafka_config:
                 bootstrap.servers: localhost:9092
     pipeline:
@@ -175,8 +173,6 @@ The following config file will be valid by setting the given environment variabl
         kafka:
             type: confluentkafka_output
             topic: producer
-            flush_timeout: 30
-            send_timeout: 2
             kafka_config:
                 bootstrap.servers: localhost:9092"
     export LOGPREP_INPUT="
