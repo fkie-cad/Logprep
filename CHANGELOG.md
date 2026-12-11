@@ -11,6 +11,7 @@
 * ng: use asynchronous DNS resolution in `domain_resolver`
 * decoder: add `windows_event_log` format to parse windows event log XML into flat fields, customizable through unstable `xmlfields`
 * decoder: support RFC 3339 timestamps, years and a trailing colon in timestamps in `syslog_rfc3164*`
+* benchmark: add `--processor-benchmark` flag to pytest
 
 ### Improvements
 * ng: offload GeoIP database initialization to a separate thread
