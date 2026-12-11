@@ -15,11 +15,12 @@
 import contextlib
 import functools
 import gc
+import inspect
 import json
 import re
 import shutil
 import time
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from copy import deepcopy
 from multiprocessing import active_children, set_start_method
 from pathlib import Path
@@ -36,6 +37,7 @@ from logprep.ng.util.getter import HttpGetter as NGHttpGetter
 from logprep.ng.util.getter import RefreshableGetter as NGRefreshableGetter
 from logprep.registry import Registry
 from logprep.util.defaults import ENV_NAME_LOGPREP_GETTER_CONFIG
+from logprep.util.environ import _ENV_SNAPSHOT
 from logprep.util.getter import RefreshableGetter
 from logprep.util.helper import MISSING
 from tests.benchmark import Benchmark, BenchmarkSettings
@@ -43,7 +45,7 @@ from tests.unit.ng.processor.base import (
     BaseProcessorTestCase as NgBaseProcessorTestCase,
 )
 from tests.unit.processor.base import BaseProcessorTestCase
-from tests.utils import Endpoint, EndpointRuntimeEvaluator, File
+from tests.utils import Endpoint, EndpointRuntimeEvaluator, File, ProcessorTestCase
 
 
 @pytest.fixture(autouse=True)
@@ -113,6 +115,71 @@ def cleanup_child_processes():
     for child in active_children():
         child.terminate()
         child.join(timeout=2)
+
+
+class _MockEnv(contextlib.ContextDecorator, contextlib.AsyncContextDecorator):
+    """Context manager and decorator returned by :code:`mock_env`."""
+
+    def __init__(self, env_dict):
+        self._env_dict = env_dict
+        self._original = None
+        self._environ_patch = None
+
+    def _recreate_cm(self):
+        return type(self)(self._env_dict)
+
+    def __enter__(self):
+        self._original = dict(_ENV_SNAPSHOT)
+        _ENV_SNAPSHOT.clear()
+        _ENV_SNAPSHOT.update(self._env_dict)
+        self._environ_patch = mock.patch("os.environ", self._env_dict)
+        self._environ_patch.start()
+        return _ENV_SNAPSHOT
+
+    def __exit__(self, *exc_info):
+        self._environ_patch.stop()
+        _ENV_SNAPSHOT.clear()
+        _ENV_SNAPSHOT.update(self._original)
+        return False
+
+    async def __aenter__(self):
+        return self.__enter__()
+
+    async def __aexit__(self, *exc_info):
+        return self.__exit__(*exc_info)
+
+    def __call__(self, func):
+        if inspect.iscoroutinefunction(func):
+            return contextlib.AsyncContextDecorator.__call__(self, func)
+        return contextlib.ContextDecorator.__call__(self, func)
+
+
+def mock_env(env_dict: dict) -> _MockEnv:
+    """
+    Mock helper to update the env snapshot.
+    Supports sync / async and decorator / context manager use cases.
+
+    Usage:
+        @mock_env({"PYTEST_TEST_TOKEN": "mytoken"})
+        def test_something():
+            ...
+
+        @mock_env({"PYTEST_TEST_TOKEN": "mytoken"})
+        async def test_something_async():
+            ...
+
+        def test_something_else():
+            with mock_env({"PYTEST_TEST_TOKEN": "mytoken"}):
+                ...
+    """
+    return _MockEnv(env_dict)
+
+
+def to_pytest_params(
+    test_cases: Iterable[ProcessorTestCase],
+) -> list[ParameterSet]:
+    """Convert processor test cases into pytest ParameterSets."""
+    return [case.case_to_param() for case in test_cases]
 
 
 @pytest.fixture
