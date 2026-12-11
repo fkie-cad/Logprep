@@ -331,6 +331,7 @@ async def provision_context(
                     )
 
             elif isinstance(item, File):
+                has_files = True
                 file_path = tmp_path / item.path.removeprefix("file://")
                 file_path.parent.mkdir(parents=True, exist_ok=True)
 

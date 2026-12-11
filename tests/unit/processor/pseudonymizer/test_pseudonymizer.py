@@ -20,8 +20,16 @@ from logprep.util.pseudo.encrypter import (
 from tests.conftest import File, ProcessorTestCase
 from tests.unit.processor.base import BaseProcessorTestCase
 
-
-context_keys: list[File] = ...
+context_files: list[File] = [
+    File(
+        path="example_analyst_pub.pem",
+        source_path="tests/testdata/unit/pseudonymizer/example_analyst_pub.pem",
+    ),
+    File(
+        path="example_depseudo_pub.pem",
+        source_path="tests/testdata/unit/pseudonymizer/example_depseudo_pub.pem",
+    ),
+]
 
 
 def _custom_regex_mapping_file() -> File:
@@ -45,7 +53,7 @@ example_test_cases: list[ProcessorTestCase] = [
             "event_id": 1234,
             "something": "<pseudonym:8d7e9ea64b00d7df5dd7d4e1c9dde8a0b70815eea27bddb67738502f4ea0d2ee>",
         },
-        context=context_keys,
+        context=[*context_files, _custom_regex_mapping_file()],
     ),
     ProcessorTestCase(
         id="pseudonymize_two_fields",
@@ -78,7 +86,7 @@ example_test_cases: list[ProcessorTestCase] = [
                 },
             }
         },
-        context=context_keys,
+        context=[*context_files, _custom_regex_mapping_file()],
     ),
     ProcessorTestCase(
         id="match_regex_mapping_with_partial_match",
@@ -104,6 +112,7 @@ example_test_cases: list[ProcessorTestCase] = [
                 },
             }
         },
+        context=[*context_files, _custom_regex_mapping_file()],
     ),
     ProcessorTestCase(
         id="pseudonymize_url_subdomain",
@@ -126,7 +135,7 @@ example_test_cases: list[ProcessorTestCase] = [
                 ".test.de"
             ),
         },
-        context=[_custom_regex_mapping_file()],
+        context=[*context_files, _custom_regex_mapping_file()],
     ),
     ProcessorTestCase(
         id="pseudonymize_url_fragment_with_path_and_query",
@@ -152,7 +161,7 @@ example_test_cases: list[ProcessorTestCase] = [
                 "<pseudonym:d95ac3629be3245d3f5e836c059516ad04081d513d2888f546b783d178b02e5a>"
             ),
         },
-        context=[_custom_regex_mapping_file()],
+        context=[*context_files, _custom_regex_mapping_file()],
     ),
     ProcessorTestCase(
         id="pseudonymize_list_with_two_different_element",
@@ -173,6 +182,7 @@ example_test_cases: list[ProcessorTestCase] = [
                 "<pseudonym:98b611cbecbd6a4533695fad8b40a46210f736ae3ef450fb9c4ab65638397113>",
             ],
         },
+        context=[*context_files, _custom_regex_mapping_file()],
     ),
     ProcessorTestCase(
         id="pseudonymize_one_element_from_list_with_two_different_elements",
@@ -193,6 +203,7 @@ example_test_cases: list[ProcessorTestCase] = [
                 "bar",
             ],
         },
+        context=[*context_files, _custom_regex_mapping_file()],
     ),
 ]
 
@@ -214,6 +225,7 @@ test_cases: list[ProcessorTestCase] = [
             "event_id": 1234,
             "something": "<pseudonym:8d7e9ea64b00d7df5dd7d4e1c9dde8a0b70815eea27bddb67738502f4ea0d2ee>",
         },
+        context=[*context_files, _custom_regex_mapping_file()],
     ),
     ProcessorTestCase(
         id="match replace whole field 1",
@@ -231,7 +243,7 @@ test_cases: list[ProcessorTestCase] = [
                 "<pseudonym:08572d32bb4e3aa23a7673fbb633814d62b603bb75b27d8fc9ea4f7b5476478e>"
             ),
         },
-        context=[*context_keys, _custom_regex_mapping_file()],
+        context=[*context_files, _custom_regex_mapping_file()],
     ),
     ProcessorTestCase(
         id="match replace whole field 2",
@@ -249,7 +261,7 @@ test_cases: list[ProcessorTestCase] = [
                 "<pseudonym:08572d32bb4e3aa23a7673fbb633814d62b603bb75b27d8fc9ea4f7b5476478e>"
             ),
         },
-        context=[_custom_regex_mapping_file()],
+        context=[*context_files, _custom_regex_mapping_file()],
     ),
     ProcessorTestCase(
         id="match_capture_group_surrounded",
@@ -269,7 +281,7 @@ test_cases: list[ProcessorTestCase] = [
                 "+KEEP_THIS"
             ),
         },
-        context=[_custom_regex_mapping_file()],
+        context=[*context_files, _custom_regex_mapping_file()],
     ),
     ProcessorTestCase(
         id="match_capture_group_right",
@@ -685,6 +697,7 @@ test_cases: list[ProcessorTestCase] = [
                 "<pseudonym:e008abcd3e050a10853e0c5f694a10e87d693b8cfdb3457e42376cb06ab218ed>"
             ],
         },
+        context=[*context_files, _custom_regex_mapping_file()],
     ),
     ProcessorTestCase(
         id="pseudonymize_list_with_two_equal_element",
@@ -705,19 +718,10 @@ test_cases: list[ProcessorTestCase] = [
                 "<pseudonym:e008abcd3e050a10853e0c5f694a10e87d693b8cfdb3457e42376cb06ab218ed>",
             ],
         },
+        context=[*context_files, _custom_regex_mapping_file()],
     ),
     ProcessorTestCase(
         id="pseudonymize_url_fields_not_in_pseudonymize",
-        processor={
-            **CONFIG,
-            rules: [{
-                "filter": "filter_this: does_not_matter",
-                "pseudonymizer": {"mapping": {"pseudo_this": "RE_WHOLE_FIELD_CAP"}},
-                "url_fields": ["do_not_pseudo_this"],
-            }],
-            "regex_mapping": "regex_mapping.yml"
-        },
-        processor=merge_config_with_rule(CONFIG, rule={...}),
         rule={
             "filter": "filter_this: does_not_matter",
             "pseudonymizer": {"mapping": {"pseudo_this": "RE_WHOLE_FIELD_CAP"}},
@@ -735,31 +739,20 @@ test_cases: list[ProcessorTestCase] = [
                 "<pseudonym:d95ac3629be3245d3f5e836c059516ad04081d513d2888f546b783d178b02e5a>"
             ),
         },
-        context=[_custom_regex_mapping_file()],
+        context=[*context_files, _custom_regex_mapping_file()],
     ),
 ]
-
-CONFIG = {
-    "type": "pseudonymizer",
-    "outputs": [{"kafka": "topic"}],
-    "pubkey_analyst": "example_analyst_pub.pem", #  <- File(name=example_analyst_pub.pem, source_path=tests/testdata/unit/pseudonymizer/example_analyst_pub.pem)
-    "pubkey_depseudo": "example_depseudo_pub.pem", # <- source_path=tests/testdata/unit/pseudonymizer/example_depseudo_pub.pem
-    "hash_salt": "a_secret_tasty_ingredient",
-    "rules": ["tests/testdata/unit/pseudonymizer/rules"],
-   #  "regex_mapping": "tests/testdata/unit/pseudonymizer/regex_mapping.yml",
-    "max_cached_pseudonyms": 1000000,
-}
 
 
 class TestPseudonymizer(BaseProcessorTestCase):
     CONFIG = {
         "type": "pseudonymizer",
         "outputs": [{"kafka": "topic"}],
-        "pubkey_analyst": "example_analyst_pub.pem", #  <- File(name=example_analyst_pub.pem, source_path=tests/testdata/unit/pseudonymizer/example_analyst_pub.pem)
-        "pubkey_depseudo": "example_depseudo_pub.pem", # <- source_path=tests/testdata/unit/pseudonymizer/example_depseudo_pub.pem
+        "pubkey_analyst": "example_analyst_pub.pem",
+        "pubkey_depseudo": "example_depseudo_pub.pem",
         "hash_salt": "a_secret_tasty_ingredient",
         "rules": ["tests/testdata/unit/pseudonymizer/rules"],
-       #  "regex_mapping": "tests/testdata/unit/pseudonymizer/regex_mapping.yml",
+        "regex_mapping": "",  # tests/testdata/unit/pseudonymizer/regex_mapping.yml",
         "max_cached_pseudonyms": 1000000,
     }
 
@@ -812,18 +805,14 @@ class TestPseudonymizer(BaseProcessorTestCase):
         config: dict[str, Any] = deepcopy(self.CONFIG)
         config["rules"] = [case.rule]
 
-        
-        
         if case.context:
-            if any(lambda c: isisntance(c, File) and c.name == "regex_mapping.yml", case.context):
-                config["regex_mapping"] = str(tmp_path / regex_mapping.path)
-                
-            provision_context(case.context)
-            # (regex_mapping,) = case.context
-            # assert isinstance(regex_mapping, File)
+            if any(
+                isinstance(c, File) and c.path == "pseudonymizer_regex_mapping.yml"
+                for c in case.context
+            ):
+                config["regex_mapping"] = str(tmp_path / "pseudonymizer_regex_mapping.yml")
 
-            # for key in ("pubkey_analyst", "pubkey_depseudo"):
-            #    config[key] = str(Path(config[key]).resolve())
+            provision_context(case.context)
 
         processor = cast(
             Processor,
