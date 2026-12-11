@@ -1,5 +1,31 @@
 ## Upcoming Changes
 ### Breaking
+* pre_detector: no longer silently skip missing mapping files in `ip_alerter` on initialization, but raise exception instead
+* pre_detector: less validation when parsing addresses in `ip_alerter` due to changed parsing method
+
+### Features
+
+### Improvements
+* ci: fix flaky kafka broker test
+* pre_detector: use faster address parsing in `ip_alerter`
+* pre_detector: split matching IPs with TTL from permanent IPs in `ip_alerter` to improve CIDR matching performance
+* pre_detector: group CIDR matching by their prefix length in `ip_alerter` to improve matching performance
+* pre_detector: do not parse IPs in `ip_alerter` if no networks to match exist
+* getter: Change return type of `get_yaml` to `FieldValue`
+* test: standardize `pseudonymizer tests in both NG and non-NG
+* docs: extend `pseudonymizer` documentation with generated test case examples
+* docs: adapt the sphinx test case renderer to support typed file contexts while maintaining backward compatibility
+* docs: enable syntax highlighting based on file extensions for included file contents
+
+### Bugfix
+* pre_detector: both matching of compressed and uncompressed IPv6 IPs in `ip_alerter` does now work
+* pre_detector: matching of IPv4-mapped IPv6 IPs in `ip_alerter` does now work
+* pre_detector: failed matching of a single IP does no longer cause networks to automatically not match in `ip_alerter`
+* ng: logging from threads without an event loop no longer raises
+* processor: fix handling of present non-string elements in an event tag-list
+
+## 23.0.0
+### Breaking
 * decoder: parse `ident` and `pid` only from tags followed by colon+space, otherwise set to `None` in `syslog_rfc3164*`
 * decoder: reject unsupported timestamp formats and PRI values with more than 3 digits in `syslog_*`
 * decoder: terminate structured data blocks at the first unescaped `]` in `syslog_rfc5424`

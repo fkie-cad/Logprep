@@ -24,6 +24,7 @@ from logprep.ng.util.getter import RefreshableGetter, RefreshableGetterError
 from logprep.processor.base.exceptions import (
     InvalidRuleDefinitionError,
     ProcessingCriticalError,
+    ProcessingWarning,
 )
 from logprep.processor.base.rule import Rule
 from logprep.util.defaults import RULE_FILE_EXTENSIONS
@@ -329,6 +330,41 @@ class BaseProcessorTestCase(BaseComponentTestCase[ProcessorTypeT], typing.Generi
             result = await processor.process(self.match_all_event)
 
         assert len(result.errors) > 0, "minimum one error should be in result object"
+
+    @pytest.mark.parametrize(
+        "tags_field",
+        (
+            [None],
+            True,
+            False,
+            [False],
+            42,
+            [42],
+            [[]],
+            [["foo", "bar"]],
+            {},
+            [{}],
+            [{"foo": "bar"}],
+            {"foo": "bar"},
+            [{"foo": "bar"}],
+            ["ok", {"not": "ok"}],
+        ),
+    )
+    async def test_invalid_tag_type_raises(self, tags_field):
+        event = deepcopy(self.match_all_event)
+        event.data["tags"] = tags_field
+        await self.object.setup()
+
+        with mock.patch.object(
+            self.object,
+            "_apply_rules",
+            side_effect=ProcessingWarning("side effect", rule=self.object.rules[0], event=event),
+        ):
+            await self.object.process(event)
+        assert len(event.errors) == 1
+        error = event.errors[0]
+        assert isinstance(error, ProcessingCriticalError)
+        assert "unexpected type in tag" in error.message, error.message
 
     async def test_invalid_rule_raises(self, caplog):
         rule_definition = {"filter": "test", "does_not_exist": "test"}
