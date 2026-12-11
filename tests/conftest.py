@@ -308,8 +308,8 @@ async def provision_context(
         def _apply_provision_element(item: Any) -> bool:
             has_files = False
             if isinstance(item, list):
-                for item in item:
-                    return _apply_provision_element(item)
+                for entry in item:
+                    has_files |= _apply_provision_element(entry)
 
             elif isinstance(item, Endpoint):
                 response_queue = deque(req for req, _ in item.get_requests())
@@ -331,6 +331,7 @@ async def provision_context(
                     )
 
             elif isinstance(item, File):
+                has_files = True
                 file_path = tmp_path / item.path.removeprefix("file://")
                 file_path.parent.mkdir(parents=True, exist_ok=True)
 
