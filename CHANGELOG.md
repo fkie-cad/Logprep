@@ -18,6 +18,7 @@
 * pre_detector: matching of IPv4-mapped IPv6 IPs in `ip_alerter` does now work
 * pre_detector: failed matching of a single IP does no longer cause networks to automatically not match in `ip_alerter`
 * ng: logging from threads without an event loop no longer raises
+* processor: fix handling of present non-string elements in an event tag-list
 
 ## 23.0.0
 ### Breaking
@@ -47,7 +48,6 @@
 * ci: make push-mirror warn (not fail) and push affected branch only
 * test: improve `string_splitter` test cases
 * docs: adapt `testcase-renderer` to support both legacy and new test case structures
-* processor: fix handling of present non-string elements in an event tag-list
 
 ### Bugfix
 * ng: prevent refresh callback failures from interrupting subsequent callbacks
