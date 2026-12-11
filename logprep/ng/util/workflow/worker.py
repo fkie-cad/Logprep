@@ -182,7 +182,6 @@ class BatchingWorker(Worker[T], Generic[T]):
                 await asyncio.sleep(self._batch_interval_s)
             elif (delay := deadline - loop.time()) > 0:
                 # wake up at the right moment for a flush, but check for an updated deadline
-                assert delay < self._batch_interval_s
                 await asyncio.sleep(delay)
             else:
                 logger.debug("Flushing messages based on timer")
