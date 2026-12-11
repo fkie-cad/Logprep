@@ -17,16 +17,17 @@ from logprep.util.pseudo.encrypter import (
     DualPKCS1HybridCTREncrypter,
     DualPKCS1HybridGCMEncrypter,
 )
-from tests.conftest import File, ProcessorTestCase, provision_context
+from tests.conftest import File, ProcessorTestCase # Comment 3
 from tests.unit.processor.base import BaseProcessorTestCase
 
+# Solution 1
 context_files: dict[str, File] = {
     "analyst_pub": File(
-        path="example_analyst_pub.pem",
+        path="tests/testdata/unit/pseudonymizer/example_analyst_pub.pem",
         source_path="tests/testdata/unit/pseudonymizer/example_analyst_pub.pem",
     ),
     "depseudo_pub": File(
-        path="example_depseudo_pub.pem",
+        path="tests/testdata/unit/pseudonymizer/example_depseudo_pub.pem",
         source_path="tests/testdata/unit/pseudonymizer/example_depseudo_pub.pem",
     ),
 }
@@ -750,15 +751,12 @@ class TestPseudonymizer(BaseProcessorTestCase):
     CONFIG = {
         "type": "pseudonymizer",
         "outputs": [{"kafka": "topic"}],
-        # Still required in base tests; absolute paths prevent issues with cwd changes.
-        "pubkey_analyst": str(Path(cast(str, context_files["analyst_pub"].source_path)).resolve()),
-        # Still required in base tests; absolute paths prevent issues with cwd changes.
-        "pubkey_depseudo": str(
-            Path(cast(str, context_files["depseudo_pub"].source_path)).resolve()
-        ),
+        # Solution 1
+        "pubkey_analyst": "tests/testdata/unit/pseudonymizer/example_analyst_pub.pem",
+        "pubkey_depseudo": "tests/testdata/unit/pseudonymizer/example_depseudo_pub.pem",
         "hash_salt": "a_secret_tasty_ingredient",
         "rules": ["tests/testdata/unit/pseudonymizer/rules"],
-        # Still required in base tests; use an absolute path to prevent issues with cwd changes.
+        # apply Solution 1 here as well
         "regex_mapping": str(Path(cast(str, simple_regex_mapping_file.source_path)).resolve()),
         "max_cached_pseudonyms": 1000000,
     }
@@ -823,13 +821,9 @@ class TestPseudonymizer(BaseProcessorTestCase):
         config["rules"] = [case.rule]
 
         if case.context:
-            if any(isinstance(c, File) and c.path == "regex_mapping.yml" for c in case.context):
-                config["regex_mapping"] = str(tmp_path / "regex_mapping.yml")
-            elif any(
-                isinstance(c, File) and c.path == "pseudonymizer_regex_mapping.yml"
-                for c in case.context
-            ):
-                config["regex_mapping"] = str(tmp_path / "pseudonymizer_regex_mapping.yml")
+            # Comment 2
+            if any(isinstance(c, File) and c.path.basename in ("regex_mapping.yml", "pseudonymizer_regex_mapping.yml") for c in case.context):
+                config["regex_mapping"] = c.path
 
             provision_context(case.context)
 
