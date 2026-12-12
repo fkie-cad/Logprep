@@ -3,6 +3,7 @@
 
 import asyncio
 from collections.abc import AsyncIterator, Callable, Sequence
+from unittest import mock
 
 import pytest
 
@@ -443,6 +444,19 @@ async def test_orchestrator_stops_on_failing_timer_flush(
     assert group.value.exceptions == (handler.error,)
     assert not stop_event.is_set()
     assert "RuntimeError: handler failed" in caplog.text  # logged with its traceback
+
+
+async def test_orchestrator_cancels_a_stuck_worker_without_failing() -> None:
+    async def stuck(_: int) -> None:
+        await asyncio.Event().wait()
+
+    queue: SizeLimitedQueue[int] = SizeLimitedQueue(10)
+    await queue.put(1)
+    orchestrator = WorkerOrchestrator([SequentialWorker("output_worker", stuck, queue, [])])
+    stop_event = asyncio.Event()
+    asyncio.get_running_loop().call_later(INTERVAL_S, stop_event.set)
+
+    await asyncio.wait_for(orchestrator.run(stop_event, 2 * INTERVAL_S, INTERVAL_S), TIMEOUT_S)
 
 
 async def test_orchestrator_raises_worker_failure_during_shutdown() -> None:

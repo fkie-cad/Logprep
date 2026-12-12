@@ -11,6 +11,7 @@ interaction with the output queue.
 """
 
 import asyncio
+import enum
 import graphlib
 import logging
 from abc import ABC, abstractmethod
@@ -140,6 +141,13 @@ class SequentialWorker(Worker[T], Generic[T]):
         return f"Worker({', '.join(elements)})"
 
 
+class _BatchTimerState(enum.Enum):
+    WAITING_FOR_DATA = enum.auto()
+    """No batch is open"""
+    FAILED = enum.auto()
+    """A flush failed: nothing reaches the handler any more"""
+
+
 class BatchingWorker(Worker[T], Generic[T]):
     """Worker handling items in batches, flushed when full or once the batch is due."""
 
@@ -159,14 +167,14 @@ class BatchingWorker(Worker[T], Generic[T]):
         self._batch_size = config.batch_size
 
         self._batch_buffer: deque[T] = deque()
-        self._flush_deadline: float | None = None
-        """Absolute loop time when the next flush is due (or `None` for an empty batch)"""
         self._flush_lock = asyncio.Lock()
-        self._flush_failed = False
+        self._timer_state: float | _BatchTimerState = _BatchTimerState.WAITING_FOR_DATA
+        """Either an absolute flush deadline for the current batch or an initial/terminal state"""
 
     async def _handle_next(self, item: T) -> None:
-        if not self._batch_buffer:
-            self._flush_deadline = asyncio.get_running_loop().time() + self._batch_interval_s
+        if self._timer_state is _BatchTimerState.WAITING_FOR_DATA:
+            # set deadline if waiting for data; otherwise maintain failure state
+            self._timer_state = asyncio.get_running_loop().time() + self._batch_interval_s
         self._batch_buffer.append(item)
 
         if len(self._batch_buffer) >= self._batch_size:
@@ -176,28 +184,31 @@ class BatchingWorker(Worker[T], Generic[T]):
     async def _flush_when_due(self) -> None:
         loop = asyncio.get_running_loop()
         while True:
-            deadline = self._flush_deadline
-            if deadline is None:
-                # no deadline set / batch empty; wait one interval
-                await asyncio.sleep(self._batch_interval_s)
-            elif (delay := deadline - loop.time()) > 0:
-                # wake up at the right moment for a flush, but check for an updated deadline
-                await asyncio.sleep(delay)
-            else:
-                logger.debug("Flushing messages based on timer")
-                await self._flush()
+            match self._timer_state:
+                case _BatchTimerState.FAILED:
+                    # worker failed during size-based flush -> stop
+                    return
+                case _BatchTimerState.WAITING_FOR_DATA:
+                    # no data present; waiting for one whole batch interval is safe
+                    await asyncio.sleep(self._batch_interval_s)
+                case deadline if (delay := deadline - loop.time()) > 0:
+                    # deadline present but not due yet; wait and recheck before flushing
+                    await asyncio.sleep(delay)
+                case _:
+                    logger.debug("Flushing messages based on timer")
+                    await self._flush()
 
     async def _flush(self) -> None:
         async with self._flush_lock:
-            if not self._batch_buffer or self._flush_failed:
+            if self._timer_state is _BatchTimerState.FAILED or not self._batch_buffer:
                 return
             batch = list(self._batch_buffer)
             self._batch_buffer.clear()
-            self._flush_deadline = None
+            self._timer_state = _BatchTimerState.WAITING_FOR_DATA
             try:
                 await self._handler(batch)
             except Exception:
-                self._flush_failed = True
+                self._timer_state = _BatchTimerState.FAILED
                 raise  # stops the task group
         await asyncio.sleep(0)
 
