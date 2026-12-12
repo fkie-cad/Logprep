@@ -14,7 +14,7 @@ import uvloop
 
 from logprep.ng.runner import Runner
 from logprep.ng.util.async_helpers import asyncio_exception_handler
-from logprep.ng.util.configuration import Configuration, InvalidConfigurationError
+from logprep.ng.util.configuration import Configuration
 from logprep.ng.util.defaults import DEFAULT_LOG_CONFIG
 from logprep.registry import Registry
 from logprep.util.defaults import EXITCODES
@@ -75,8 +75,8 @@ def run(configs: tuple[str], version=None) -> None:
 
         try:
             configuration = await _get_configuration(configs)
-        except InvalidConfigurationError as error:
-            logger.error("InvalidConfigurationError: %s", error)
+        except Exception as error:  # pylint: disable=broad-exception-caught
+            logger.error("Failed to load configuration: %s", error)
             return EXITCODES.CONFIGURATION_ERROR
 
         runner = Runner(configuration)
@@ -96,11 +96,8 @@ def run(configs: tuple[str], version=None) -> None:
                     loop.add_signal_handler(signal.SIGINT, runner.stop)
                 logger.debug("Configuration loaded")
                 await runner.run()
-            except SystemExit as error:
-                logger.debug("Exit received with code %s", error.code)
-                return error.code
             except Exception as error:  # pylint: disable=broad-exception-caught
-                logger.exception("A critical error occurred: %s", error)
+                logger.error("A critical error occurred: %s", error)
                 return EXITCODES.ERROR
             return EXITCODES.SUCCESS
 
