@@ -3,7 +3,6 @@
 
 import asyncio
 from collections.abc import AsyncIterator, Callable, Sequence
-from unittest import mock
 
 import pytest
 
@@ -446,6 +445,21 @@ async def test_orchestrator_stops_on_failing_timer_flush(
     assert "RuntimeError: handler failed" in caplog.text  # logged with its traceback
 
 
+async def test_orchestrator_stops_healthy_workers_without_error_logs(
+    queue: SizeLimitedQueue[int], caplog: pytest.LogCaptureFixture
+) -> None:
+    async def ignore(_: int) -> None:
+        pass
+
+    orchestrator = WorkerOrchestrator([SequentialWorker("output_worker", ignore, queue, [])])
+    stop_event = asyncio.Event()
+    asyncio.get_running_loop().call_later(INTERVAL_S, stop_event.set)
+
+    await asyncio.wait_for(orchestrator.run(stop_event, TIMEOUT_S, TIMEOUT_S), 2 * TIMEOUT_S)
+
+    assert "ERROR" not in caplog.text
+
+
 async def test_orchestrator_cancels_a_stuck_worker_without_failing() -> None:
     async def stuck(_: int) -> None:
         await asyncio.Event().wait()
@@ -457,6 +471,56 @@ async def test_orchestrator_cancels_a_stuck_worker_without_failing() -> None:
     asyncio.get_running_loop().call_later(INTERVAL_S, stop_event.set)
 
     await asyncio.wait_for(orchestrator.run(stop_event, 2 * INTERVAL_S, INTERVAL_S), TIMEOUT_S)
+
+
+async def test_group_timeout_does_not_cancel_later_groups() -> None:
+    async def stuck(_: int) -> None:
+        await asyncio.Event().wait()
+
+    flushed: list[int] = []
+
+    async def store(batch: Sequence[int]) -> None:
+        flushed.extend(batch)
+
+    processing_queue: SizeLimitedQueue[int] = SizeLimitedQueue(10)
+    output_queue: SizeLimitedQueue[int] = SizeLimitedQueue(10)
+    await processing_queue.put(1)  # the processing worker gets stuck on it
+    await output_queue.put(2)  # buffered by the output worker until it is stopped
+    workers: list[Worker] = [
+        SequentialWorker("processing_worker", stuck, processing_queue, [output_queue]),
+        BatchingWorker(
+            "output_worker",
+            store,
+            output_queue,
+            [],
+            WorkerConfig(queue_size=10, batch_size=5, batch_interval_s=10 * TIMEOUT_S),
+        ),
+    ]
+    stop_event = asyncio.Event()
+    asyncio.get_running_loop().call_later(INTERVAL_S, stop_event.set)
+
+    await asyncio.wait_for(
+        WorkerOrchestrator(workers).run(stop_event, TIMEOUT_S, INTERVAL_S), 2 * TIMEOUT_S
+    )
+
+    assert flushed == [2]  # stopped gracefully, not cancelled
+
+
+async def test_group_timeout_covers_stopping_a_worker_with_a_full_queue() -> None:
+    async def stuck(_: int) -> None:
+        await asyncio.Event().wait()
+
+    queue: SizeLimitedQueue[int] = SizeLimitedQueue(1)
+    orchestrator = WorkerOrchestrator([SequentialWorker("output_worker", stuck, queue, [])])
+    stop_event = asyncio.Event()
+    run = asyncio.create_task(orchestrator.run(stop_event, 100 * TIMEOUT_S, INTERVAL_S))
+    await queue.put(1)  # the worker gets stuck on this one
+    await wait_until(queue.empty)
+    await queue.put(2)  # now the queue is full: stop() cannot put its sentinel
+    stop_event.set()
+
+    # the group timeout ends the shutdown long before the total timeout would
+    await asyncio.wait_for(run, TIMEOUT_S)
 
 
 async def test_orchestrator_raises_worker_failure_during_shutdown() -> None:

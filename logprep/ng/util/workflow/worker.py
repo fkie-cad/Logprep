@@ -303,11 +303,8 @@ class WorkerOrchestrator:
         self._internal_stop = asyncio.Event()
         self._worker_tasks: dict[Worker, Task] = {}
 
-        self._exceptions: list[BaseException] = []
-
-    @property
-    def _all_worker_tasks(self) -> Sequence[Task]:
-        return tuple(self._worker_tasks.values())
+    def _get_unfinished_tasks(self) -> Sequence[Task]:
+        return tuple(t for t in self._worker_tasks.values() if not t.done())
 
     @property
     def _all_queues(self) -> Sequence[SizeLimitedQueue]:
@@ -323,20 +320,11 @@ class WorkerOrchestrator:
 
         def _done(t: asyncio.Task[Any]) -> None:
             try:
-                assert self._worker_tasks[worker] == task
-                del self._worker_tasks[worker]
-
                 logger.debug("Worker task %s is finished", worker.name)
-
-                if t.cancelled():
-                    return
-
-                exc = t.exception()
-                if exc is not None:
+                if not t.cancelled() and (exc := t.exception()) is not None:
                     logger.error(
                         "Worker task %s failed due to an exception", worker.name, exc_info=exc
                     )
-                    self._exceptions.append(exc)
             finally:
                 self._internal_stop.set()
 
@@ -357,9 +345,7 @@ class WorkerOrchestrator:
         Canceling this method cancels and awaits all child tasks.
         """
 
-        assert not self._worker_tasks
-
-        logger.debug("Starting workers: %s", self._get_current_state())
+        logger.debug("Starting workers: %s", ", ".join(w.name for w in self._workers))
 
         stop_waiters = [
             asyncio.create_task(stop_event.wait()),
@@ -369,18 +355,23 @@ class WorkerOrchestrator:
         try:
             await asyncio.wait(stop_waiters, return_when=asyncio.FIRST_COMPLETED)
 
-            logger.debug("Stopping workers gracefully: %s", self._get_current_state())
+            logger.debug("Stopping workers gracefully: %s", self._get_worker_states())
 
             await self._shut_down(total_shutdown_timeout_s, worker_group_shutdown_timeout_s)
 
-            logger.debug("Workers stopped: %s", self._get_current_state())
+            logger.debug("Workers stopped: %s", self._get_worker_states())
         finally:
             for task in spawned_tasks:
                 task.cancel()
-            await asyncio.gather(*spawned_tasks, return_exceptions=True)
+            task_results = await asyncio.gather(*spawned_tasks, return_exceptions=True)
 
-        if self._exceptions:
-            raise BaseExceptionGroup("Workers failed", self._exceptions)
+        errors = [
+            result
+            for result in task_results
+            if isinstance(result, BaseException) and not isinstance(result, asyncio.CancelledError)
+        ]
+        if errors:
+            raise BaseExceptionGroup("Workers failed", errors)
 
     async def _shut_down(self, total_timeout_s: float, worker_group_timeout_s: float) -> None:
         """
@@ -393,7 +384,7 @@ class WorkerOrchestrator:
         logger.debug(
             "Waiting %f seconds for termination of %d tasks",
             total_timeout_s,
-            len(self._worker_tasks),
+            len(self._get_unfinished_tasks()),
         )
 
         try:
@@ -401,40 +392,37 @@ class WorkerOrchestrator:
                 await self._stop_workers_in_topological_order(worker_group_timeout_s)
         except TimeoutError:
             logger.debug("Encountered TimeoutError")
-            unfinished_workers = [t for t in self._all_worker_tasks if not t.done()]
+            unfinished_workers = self._get_unfinished_tasks()
             if unfinished_workers:
                 for t in unfinished_workers:
                     t.cancel()
                 logger.debug(
                     "[%d/%d] did not stop gracefully. Awaiting cancellation: [%s]",
                     len(unfinished_workers),
-                    len(self._all_worker_tasks),
+                    len(self._worker_tasks),
                     ", ".join(map(asyncio.Task.get_name, unfinished_workers)),
                 )
-                await asyncio.gather(*unfinished_workers)
+                await asyncio.wait(unfinished_workers)
 
     async def _stop_workers_in_topological_order(self, worker_group_timeout_s: float) -> None:
 
         logger.debug("Stopping workers in topological order")
-        for group in iterate_workers_topologically(self._workers):
+        for group in iterate_workers_topologically(self._worker_tasks.keys()):
 
             logger.debug("Stopping next worker group: %s", ", ".join(w.name for w in group))
-            await asyncio.gather(*(worker.stop() for worker in group))
-
-            logger.debug("Waiting for worker group to stop gracefully")
-            group_tasks = [
-                self._worker_tasks[worker] for worker in group if worker in self._worker_tasks
-            ]
-            # failures are collected by the tasks' done callbacks
+            group_tasks = [self._worker_tasks[worker] for worker in group]
             try:
                 async with asyncio.timeout(worker_group_timeout_s):
-                    await asyncio.gather(*group_tasks)
+                    await asyncio.gather(*(worker.stop() for worker in group))
+                    await asyncio.wait(group_tasks)
             except TimeoutError:
                 logger.error(
                     "Worker group did not stop gracefully after %f seconds and had to be cancelled",
                     worker_group_timeout_s,
                 )
-                await asyncio.gather(*group_tasks)
+                for task in group_tasks:
+                    task.cancel()
+                await asyncio.wait(group_tasks)
 
-    def _get_current_state(self) -> str:
-        return ", ".join(map(str, self._workers))
+    def _get_worker_states(self) -> str:
+        return ", ".join(map(repr, self._workers))
