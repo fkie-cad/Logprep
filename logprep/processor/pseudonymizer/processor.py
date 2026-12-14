@@ -51,6 +51,7 @@ from logprep.processor.pseudonymizer.rule import PseudonymizerRule
 from logprep.util.getter import GetterFactory
 from logprep.util.hasher import SHA256Hasher
 from logprep.util.helper import FieldValue, add_fields_to, get_dotted_field_values
+from logprep.util.preprocessor import LOGPREP_ID_FIELD
 from logprep.util.pseudo.encrypter import (
     DualPKCS1HybridCTREncrypter,
     DualPKCS1HybridGCMEncrypter,
@@ -334,8 +335,15 @@ class Pseudonymizer(FieldManager):
         return self._get_pseudonym_dict_cached(value)
 
     def _add_pseudonym_extra(self, pseudonym_dict: dict[str, str]) -> None:
+        # the id and timestamp are added to the stored copies later, so they are not compared
         if not any(
-            document["pseudonym"] == pseudonym_dict["pseudonym"] for document, _ in self.result.data
+            {
+                key: value
+                for key, value in document.items()
+                if key not in (LOGPREP_ID_FIELD, "@timestamp")
+            }
+            == pseudonym_dict
+            for document, _ in self.result.data
         ):
             # copy, as the cached dict is shared between events
             self.result.data.append((dict(pseudonym_dict), self.config.outputs))

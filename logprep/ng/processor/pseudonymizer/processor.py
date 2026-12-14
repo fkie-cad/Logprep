@@ -289,8 +289,10 @@ class Pseudonymizer(FieldManager):
             return value
         pseudonym_dict = self._get_pseudonym_dict_cached(value)
         pseudonym = pseudonym_dict["pseudonym"]
+        # the timestamp is added to the stored copies later, so it is not compared
         if not any(
-            isinstance(extra, PseudonymEvent) and extra.data["pseudonym"] == pseudonym
+            {key: value for key, value in extra.data.items() if key != "@timestamp"}
+            == pseudonym_dict
             for extra in self._event.extra_data
         ):
             # copy, as the cached dict is shared between events
