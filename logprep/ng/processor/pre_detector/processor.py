@@ -133,13 +133,7 @@ class PreDetector(Processor):
             pre_detection_id = str(uuid4())
             add_fields_to(event, {"pre_detection_id": pre_detection_id}, rule=rule)
         detection_result = self._generate_detection_result(pre_detection_id, event, rule)
-        for spec in self.config.outputs:
-            sre_event = SreEvent(
-                data=detection_result,
-                output_name=spec.output_name,
-                output_target=spec.output_target,
-            )
-            self._event.extra_data.append(sre_event)
+        self._add_extra_data(SreEvent, detection_result, self.config.outputs)
 
     @staticmethod
     def _generate_detection_result(

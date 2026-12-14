@@ -239,9 +239,7 @@ class Pseudonymizer(FieldManager):
     async def _apply_rules(self, event: dict[str, FieldValue], rule: Rule) -> None:
         rule = typing.cast(PseudonymizerRule, rule)
         source_dict = get_dotted_field_values(event, rule.pseudonyms)
-        self._handle_missing_fields(
-            event, rule, list(source_dict.keys()), list(source_dict.values())
-        )
+        self._handle_missing_fields(event, rule, source_dict.keys(), source_dict.values())
 
         for dotted_field, field_value in source_dict.items():
             regex = rule.pseudonyms[dotted_field]
@@ -288,13 +286,18 @@ class Pseudonymizer(FieldManager):
         if self.pseudonymized_pattern.match(value):
             return value
         pseudonym_dict = self._get_pseudonym_dict_cached(value)
-        for spec in self.config.outputs:
-            pseudonym_event = PseudonymEvent(
-                pseudonym_dict, output_name=spec.output_name, output_target=spec.output_target
+        pseudonym = pseudonym_dict["pseudonym"]
+        # the timestamp is added to the stored copies later, so it is not compared
+        if not any(
+            {key: value for key, value in extra.data.items() if key != "@timestamp"}
+            == pseudonym_dict
+            for extra in self._event.extra_data
+        ):
+            # copy, as the cached dict is shared between events
+            self._add_extra_data(
+                PseudonymEvent, dict(pseudonym_dict), self.config.outputs, key=pseudonym
             )
-            if pseudonym_event not in self._event.extra_data:
-                self._event.extra_data.append(pseudonym_event)
-        return self._wrap_hash(pseudonym_dict["pseudonym"])
+        return self._wrap_hash(pseudonym)
 
     def _pseudonymize(self, value: str) -> dict[str, str]:
         hash_string = self._hasher.hash_str(value, salt=self.config.hash_salt)

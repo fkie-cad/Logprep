@@ -45,11 +45,13 @@ from attrs import define, field, validators
 from logprep.abc.processor import Processor
 from logprep.factory_error import InvalidConfigurationError
 from logprep.metrics.metrics import CounterMetric, GaugeMetric
+from logprep.processor.base.rule import Rule
 from logprep.processor.field_manager.processor import FieldManager
 from logprep.processor.pseudonymizer.rule import PseudonymizerRule
 from logprep.util.getter import GetterFactory
 from logprep.util.hasher import SHA256Hasher
-from logprep.util.helper import add_fields_to, get_dotted_field_values
+from logprep.util.helper import FieldValue, add_fields_to, get_dotted_field_values
+from logprep.util.preprocessor import LOGPREP_ID_FIELD
 from logprep.util.pseudo.encrypter import (
     DualPKCS1HybridCTREncrypter,
     DualPKCS1HybridGCMEncrypter,
@@ -270,7 +272,7 @@ class Pseudonymizer(FieldManager):
                         f"Regex keyword '{regex_keyword}' not found in regex_mapping '{self.config.regex_mapping}'"
                     )
 
-    def _apply_rules(self, event: dict, rule: PseudonymizerRule):
+    def _apply_rules(self, event: dict, rule: Rule):
         rule = typing.cast(PseudonymizerRule, rule)
         source_dict = get_dotted_field_values(event, rule.pseudonyms)
         self._handle_missing_fields(event, rule, source_dict.keys(), source_dict.values())
@@ -309,20 +311,48 @@ class Pseudonymizer(FieldManager):
                 if url_string in plaintext_values:
                     plaintext_values.remove(url_string)
         if plaintext_values:
-            pseudonymized_values = [self._pseudonymize_string(value) for value in plaintext_values]
-            pseudonymize = zip(plaintext_values, pseudonymized_values)
-            for clear_value, pseudonymized_value in pseudonymize:
+            pseudonyms = sorted(
+                (
+                    (clear_value, pseudonym_dict)
+                    for clear_value in plaintext_values
+                    if (pseudonym_dict := self._get_pseudonym_dict(clear_value)) is not None
+                ),
+                key=lambda item: item[1]["pseudonym"],
+            )
+            for clear_value, pseudonym_dict in pseudonyms:
+                self._add_pseudonym_extra(pseudonym_dict)
                 if clear_value:
-                    field_value = re.sub(re.escape(clear_value), pseudonymized_value, field_value)
+                    field_value = re.sub(
+                        re.escape(clear_value),
+                        self._wrap_hash(pseudonym_dict["pseudonym"]),
+                        field_value,
+                    )
         return field_value
 
-    def _pseudonymize_string(self, value: str) -> str:
+    def _get_pseudonym_dict(self, value: str) -> dict[str, str] | None:
         if self.pseudonymized_pattern.match(value):
+            return None
+        return self._get_pseudonym_dict_cached(value)
+
+    def _add_pseudonym_extra(self, pseudonym_dict: dict[str, str]) -> None:
+        # the id and timestamp are added to the stored copies later, so they are not compared
+        if not any(
+            {
+                key: value
+                for key, value in document.items()
+                if key not in (LOGPREP_ID_FIELD, "@timestamp")
+            }
+            == pseudonym_dict
+            for document, _ in self.result.data
+        ):
+            # copy, as the cached dict is shared between events
+            self.result.data.append((dict(pseudonym_dict), self.config.outputs))
+
+    def _pseudonymize_string(self, value: str) -> str:
+        pseudonym_dict = self._get_pseudonym_dict(value)
+        if pseudonym_dict is None:
             return value
-        pseudonym_dict = self._get_pseudonym_dict_cached(value)
-        extra = (pseudonym_dict, self.config.outputs)
-        if extra not in self.result.data:
-            self.result.data.append(extra)
+        self._add_pseudonym_extra(pseudonym_dict)
         return self._wrap_hash(pseudonym_dict["pseudonym"])
 
     def _pseudonymize(self, value):
