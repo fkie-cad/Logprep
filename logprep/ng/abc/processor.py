@@ -25,8 +25,8 @@ from logprep.util.helper import (
     has_dotted_field,
     pop_dotted_field_value,
 )
-from logprep.util.typing import is_list_of
 from logprep.util.preprocessor import derive_extra_event_id
+from logprep.util.typing import is_list_of
 
 
 @define

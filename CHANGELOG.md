@@ -13,7 +13,7 @@
 * pre_detector: do not parse IPs in `ip_alerter` if no networks to match exist
 * getter: Change return type of `get_yaml` to `FieldValue`
 * domain_resolver: remove unused `caplog` from tests
-* domain_resolver: adding `test_cases` to both ng and non-ng tests 
+* domain_resolver: adding `test_cases` to both ng and non-ng tests
 * test: standardize `pseudonymizer tests in both NG and non-NG
 * docs: extend `pseudonymizer` documentation with generated test case examples
 * docs: adapt the sphinx test case renderer to support typed file contexts while maintaining backward compatibility

@@ -155,8 +155,8 @@ class FieldManager(Processor):
         self,
         event: dict[str, FieldValue],
         rule: FieldManagerRule,
-        source_fields: list[str],
-        field_values: list[FieldValue],
+        source_fields: Iterable[str],
+        field_values: Iterable[FieldValue],
         config: FieldManagerRule.Config | None = None,
     ) -> bool:
         if config is None:
