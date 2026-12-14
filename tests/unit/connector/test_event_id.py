@@ -6,6 +6,7 @@ from unittest import mock
 from uuid import UUID
 
 import pytest
+from _pytest.mark.structures import ParameterSet
 
 from logprep.abc.input import CriticalInputError
 from logprep.factory import Factory
@@ -74,6 +75,63 @@ PSEUDONYMIZER = {
         ],
     }
 }
+
+
+def extra_data_test_cases(extracted_id: str, pseudonym_ids: dict[str, str]) -> list[ParameterSet]:
+    return [
+        pytest.param(
+            with_processor(config({"source_field": "id"}), SELECTIVE_EXTRACTOR),
+            {"id": "upstream-id", "message": "hello"},
+            {
+                "event_id": "upstream-id",
+                "data": {
+                    "id": "upstream-id",
+                    "message": "hello",
+                    "@metadata": {"event": {"id": "upstream-id"}},
+                },
+                "additional_data": {
+                    "extras": [
+                        {"message": "hello", "@metadata": {"event": {"id": extracted_id}}},
+                        {"message": "hello", "@metadata": {"event": {"id": extracted_id}}},
+                    ]
+                },
+            },
+            id="derives one deterministic ID for an extra event sent to multiple outputs",
+        ),
+        pytest.param(
+            with_processor(config(), SELECTIVE_EXTRACTOR),
+            {"message": "hello"},
+            {
+                "event_id": None,
+                "data": {"message": "hello"},
+                "additional_data": {"extras": [{"message": "hello"}, {"message": "hello"}]},
+            },
+            id="leaves extra events without ID when the event has no ID",
+        ),
+        pytest.param(
+            with_processor(config({"source_field": "id"}), PSEUDONYMIZER),
+            {"id": "upstream-id", "user": "_PSEUDO_THIS_1__PSEUDO_THIS_2_"},
+            {
+                "event_id": "upstream-id",
+                "data": {
+                    "id": "upstream-id",
+                    "user": f"<pseudonym:{PSEUDONYM_1}><pseudonym:{PSEUDONYM_2}>",
+                    "@metadata": {"event": {"id": "upstream-id"}},
+                },
+                "additional_data": {
+                    "extras": [
+                        {
+                            "pseudonym": pseudonym,
+                            "origin": mock.ANY,
+                            "@metadata": {"event": {"id": pseudonym_id}},
+                        }
+                        for pseudonym, pseudonym_id in sorted(pseudonym_ids.items())
+                    ]
+                },
+            },
+            id="derives distinct IDs for pseudonyms",
+        ),
+    ]
 
 
 example_test_cases = [
@@ -302,67 +360,18 @@ shared_test_cases = normalize_test_cases(
         },
         id="keeps HMACs stable for identical raw-less events with different generated IDs",
     ),
-    pytest.param(
-        with_processor(config({"source_field": "id"}), SELECTIVE_EXTRACTOR),
-        {"id": "upstream-id", "message": "hello"},
-        {
-            "event_id": "upstream-id",
-            "data": {
-                "id": "upstream-id",
-                "message": "hello",
-                "@metadata": {"event": {"id": "upstream-id"}},
-            },
-            "additional_data": {
-                "extras": [
-                    {"message": "hello", "@metadata": {"event": {"id": EXTRACTED_ID}}},
-                    {"message": "hello", "@metadata": {"event": {"id": EXTRACTED_ID}}},
-                ]
-            },
-        },
-        id="derives one deterministic ID for an extra event sent to multiple outputs",
-    ),
-    pytest.param(
-        with_processor(config(), SELECTIVE_EXTRACTOR),
-        {"message": "hello"},
-        {
-            "event_id": None,
-            "data": {"message": "hello"},
-            "additional_data": {"extras": [{"message": "hello"}, {"message": "hello"}]},
-        },
-        id="leaves extra events without ID when the event has no ID",
-    ),
-    pytest.param(
-        with_processor(config({"source_field": "id"}), PSEUDONYMIZER),
-        {"id": "upstream-id", "user": "_PSEUDO_THIS_1__PSEUDO_THIS_2_"},
-        {
-            "event_id": "upstream-id",
-            "data": {
-                "id": "upstream-id",
-                "user": f"<pseudonym:{PSEUDONYM_1}><pseudonym:{PSEUDONYM_2}>",
-                "@metadata": {"event": {"id": "upstream-id"}},
-            },
-            "additional_data": {
-                "extras": [
-                    {
-                        "pseudonym": PSEUDONYM_2,
-                        "origin": mock.ANY,
-                        "@metadata": {"event": {"id": "da1ed570d0e05d8f9d51860a095e0ac6"}},
-                    },
-                    {
-                        "pseudonym": PSEUDONYM_1,
-                        "origin": mock.ANY,
-                        "@metadata": {"event": {"id": "9a73949d3e3f5ac7a9e2c7eb9fb1fbe4"}},
-                    },
-                ]
-            },
-        },
-        id="derives distinct IDs for pseudonyms in sorted order",
-    ),
 )
 
 
 test_cases = normalize_test_cases(
     *shared_test_cases,
+    *extra_data_test_cases(
+        EXTRACTED_ID,
+        {
+            PSEUDONYM_1: "9a73949d3e3f5ac7a9e2c7eb9fb1fbe4",
+            PSEUDONYM_2: "da1ed570d0e05d8f9d51860a095e0ac6",
+        },
+    ),
     pytest.param(
         {
             **config({"source_field": "id"}, target_field="meta.event_id"),

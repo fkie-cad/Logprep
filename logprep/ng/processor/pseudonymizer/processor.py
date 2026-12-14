@@ -277,46 +277,27 @@ class Pseudonymizer(FieldManager):
                 if url_string in plaintext_values:
                     plaintext_values.remove(url_string)
         if plaintext_values:
-            pseudonyms = sorted(
-                (
-                    (clear_value, pseudonym_dict)
-                    for clear_value in plaintext_values
-                    if (pseudonym_dict := self._get_pseudonym_dict(clear_value)) is not None
-                ),
-                key=lambda item: item[1]["pseudonym"],
-            )
-            for clear_value, pseudonym_dict in pseudonyms:
-                self._add_pseudonym_extra(pseudonym_dict)
+            pseudonymized_values = [self._pseudonymize_string(value) for value in plaintext_values]
+            pseudonymize = zip(plaintext_values, pseudonymized_values)
+            for clear_value, pseudonymized_value in pseudonymize:
                 if clear_value:
-                    field_value = re.sub(
-                        re.escape(clear_value),
-                        self._wrap_hash(pseudonym_dict["pseudonym"]),
-                        field_value,
-                    )
+                    field_value = re.sub(re.escape(clear_value), pseudonymized_value, field_value)
         return field_value
 
-    def _get_pseudonym_dict(self, value: str) -> dict[str, str] | None:
+    def _pseudonymize_string(self, value: str) -> str:
         if self.pseudonymized_pattern.match(value):
-            return None
-        return self._get_pseudonym_dict_cached(value)
-
-    def _add_pseudonym_extra(self, pseudonym_dict: dict[str, str]) -> None:
+            return value
+        pseudonym_dict = self._get_pseudonym_dict_cached(value)
+        pseudonym = pseudonym_dict["pseudonym"]
         if not any(
-            isinstance(extra, PseudonymEvent)
-            and extra.data["pseudonym"] == pseudonym_dict["pseudonym"]
+            isinstance(extra, PseudonymEvent) and extra.data["pseudonym"] == pseudonym
             for extra in self._event.extra_data
         ):
             # copy, as the cached dict is shared between events
-            self._add_extra_data(PseudonymEvent, dict(pseudonym_dict), self.config.outputs)
-
-    def _pseudonymize_string(self, value: str) -> str:
-        pseudonym_dict = self._get_pseudonym_dict(value)
-        if pseudonym_dict is None:
-            return value
-
-        self._add_pseudonym_extra(pseudonym_dict)
-
-        return self._wrap_hash(pseudonym_dict["pseudonym"])
+            self._add_extra_data(
+                PseudonymEvent, dict(pseudonym_dict), self.config.outputs, key=pseudonym
+            )
+        return self._wrap_hash(pseudonym)
 
     def _pseudonymize(self, value: str) -> dict[str, str]:
         hash_string = self._hasher.hash_str(value, salt=self.config.hash_salt)

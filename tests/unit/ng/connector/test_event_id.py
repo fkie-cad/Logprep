@@ -12,8 +12,11 @@ from logprep.abc.input import CriticalInputError
 from logprep.factory import Factory
 from logprep.ng.abc.event import ErrorEvent, InputMeta, LogEvent
 from logprep.ng.util.preprocessor import PreprocessingError
+from tests.conftest import normalize_test_cases
 from tests.unit.connector.test_event_id import (
     GENERATED_ID,
+    PSEUDONYM_1,
+    PSEUDONYM_2,
 )
 from tests.unit.connector.test_event_id import (
     error_test_cases as non_ng_error_test_cases,
@@ -21,10 +24,22 @@ from tests.unit.connector.test_event_id import (
 from tests.unit.connector.test_event_id import (
     example_test_cases as non_ng_example_test_cases,
 )
+from tests.unit.connector.test_event_id import (
+    extra_data_test_cases,
+)
 from tests.unit.connector.test_event_id import shared_test_cases as non_ng_test_cases
 
 example_test_cases = deepcopy(non_ng_example_test_cases)
-test_cases = deepcopy(non_ng_test_cases)
+test_cases = normalize_test_cases(
+    *deepcopy(non_ng_test_cases),
+    *extra_data_test_cases(
+        "9bfdc2754d2e5b42bcb17dcd19bb22ba",
+        {
+            PSEUDONYM_1: "8c05cc8698f55954a53edec38f635a80",
+            PSEUDONYM_2: "42302c80e2225437908c310129f0bb88",
+        },
+    ),
+)
 error_test_cases = deepcopy(non_ng_error_test_cases)
 
 
@@ -85,8 +100,12 @@ class TestEventId:
             assert not stored.is_failed()
 
         for name, additional_output in additional_outputs.items():
-            expected_documents = expected["additional_data"][name]
-            assert [stored.data for stored in additional_output.events] == expected_documents * 2
+            # the order of extra events is not guaranteed
+            expected_documents = expected["additional_data"][name] * 2
+            stored_documents = [stored.data for stored in additional_output.events]
+            assert len(stored_documents) == len(expected_documents)
+            for document in expected_documents:
+                assert document in stored_documents
 
     @pytest.mark.parametrize("configuration, event, error, message", error_test_cases)
     async def test_rejects_invalid_event_ids(self, configuration, event, error, message):

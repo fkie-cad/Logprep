@@ -80,7 +80,6 @@ class Processor(Component):
         "_rule_tree",
         "_bypass_rule_tree",
         "_current_rule",
-        "_extra_data_ordinal",
     ]
 
     rule_class: ClassVar[type[Rule] | None] = None
@@ -89,7 +88,6 @@ class Processor(Component):
     _strategy = None
     _bypass_rule_tree: bool
     _current_rule: Rule
-    _extra_data_ordinal: int
 
     @property
     def config(self) -> Config:
@@ -175,7 +173,6 @@ class Processor(Component):
 
     async def _apply_rules_wrapper(self, event: dict[str, FieldValue], rule: "Rule") -> None:
         self._current_rule = rule
-        self._extra_data_ordinal = 0
         try:
             data_error = rule.data_error
             if data_error is not None:
@@ -205,15 +202,16 @@ class Processor(Component):
         event_class: type[ExtraDataEvent],
         data: dict[str, FieldValue],
         outputs: Sequence[OutputSpec],
+        key: str | None = None,
     ) -> None:
         """Adds an extra document that is sent to each of the given outputs. If the processed
-        event has an id, all extra events of the document share an id derived from it."""
+        event has an id, all extra events of the document share an id derived from it. Rules
+        that create multiple extra documents must give each of them a distinct key."""
         event_id = None
         if self._event.event_id is not None:
             event_id = derive_extra_event_id(
-                self.name, self._current_rule.id, self._event.event_id, self._extra_data_ordinal
+                self.name, self._current_rule.id, self._event.event_id, key
             )
-            self._extra_data_ordinal += 1
         for spec in outputs:
             self._event.extra_data.append(
                 event_class(

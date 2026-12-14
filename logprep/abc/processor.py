@@ -263,7 +263,7 @@ class Processor(Component):
             return
         for ordinal, (document, _) in enumerate(self.result.data[start:]):
             document[LOGPREP_ID_FIELD] = derive_extra_event_id(
-                self.name, rule.id, event_id, ordinal
+                self.name, rule.id, event_id, str(ordinal)
             )
 
     @abstractmethod
