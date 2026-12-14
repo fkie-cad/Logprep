@@ -80,7 +80,7 @@ class TestSelectiveExtractor(BaseProcessorTestCase[SelectiveExtractor]):
             assert event.data == expected
 
     @pytest.mark.parametrize("case", failure_test_cases, ids=lambda c: c.id)
-    async def test_template_failures(self, case: ProcessorFailureTestCase):
+    async def test_failure_testcases(self, case: ProcessorFailureTestCase):
         expected_error = case.expected_error
         assert expected_error is not None
 
