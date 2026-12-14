@@ -97,11 +97,4 @@ class SelectiveExtractor(FieldManager):
             raise ProcessingCriticalError(str(error), rule) from error
 
         if extracted_event:
-            for spec in rule.outputs:
-                self._event.extra_data.append(
-                    ExtractedEvent(
-                        extracted_event,
-                        output_name=spec.output_name,
-                        output_target=spec.output_target,
-                    )
-                )
+            self._add_extra_data(ExtractedEvent, extracted_event, rule.outputs)

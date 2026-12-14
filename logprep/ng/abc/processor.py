@@ -11,7 +11,7 @@ from attrs import define, field, validators
 from logprep.framework.rule_tree.rule_tree import RuleTree
 from logprep.metrics.metrics import Metric
 from logprep.ng.abc.component import NgComponent as Component
-from logprep.ng.abc.event import LogEvent
+from logprep.ng.abc.event import ExtraDataEvent, LogEvent
 from logprep.ng.util.getter import GetterFactory
 from logprep.ng.util.rule_loader import RuleLoader
 from logprep.processor.base.exceptions import ProcessingCriticalError, ProcessingWarning
@@ -79,6 +79,8 @@ class Processor(Component):
         "_event",
         "_rule_tree",
         "_bypass_rule_tree",
+        "_current_rule",
+        "_extra_data_ordinal",
     ]
 
     rule_class: ClassVar[type[Rule] | None] = None
@@ -86,6 +88,8 @@ class Processor(Component):
     _rule_tree: RuleTree
     _strategy = None
     _bypass_rule_tree: bool
+    _current_rule: Rule
+    _extra_data_ordinal: int
 
     @property
     def config(self) -> Config:
@@ -170,7 +174,8 @@ class Processor(Component):
                 await self._process_rule(rule, event)
 
     async def _apply_rules_wrapper(self, event: dict[str, FieldValue], rule: "Rule") -> None:
-        extra_data_start = len(self._event.extra_data)
+        self._current_rule = rule
+        self._extra_data_ordinal = 0
         try:
             data_error = rule.data_error
             if data_error is not None:
@@ -189,23 +194,35 @@ class Processor(Component):
             if self._event is None:
                 raise error
             self._event.mark_failed(ProcessingCriticalError(str(error), rule))
-        self._add_extra_event_ids(rule, extra_data_start)
         if not hasattr(rule, "delete_source_fields"):
             return
         if getattr(rule, "delete_source_fields", False):
             for dotted_field in getattr(rule, "source_fields", []):
                 pop_dotted_field_value(self._event.data, dotted_field)
 
-    def _add_extra_event_ids(self, rule: "Rule", start: int) -> None:
-        """Assigns derived ids to the extra events the rule created. Extra events sharing the
-        same data object, i.e. one document sent to multiple outputs, get the same id."""
-        event_id = self._event.event_id
-        if event_id is None:
-            return
-        ordinals: dict[int, int] = {}
-        for extra in self._event.extra_data[start:]:
-            ordinal = ordinals.setdefault(id(extra.data), len(ordinals))
-            extra.event_id = derive_extra_event_id(self.name, rule.id, event_id, ordinal)
+    def _add_extra_data(
+        self,
+        event_class: type[ExtraDataEvent],
+        data: dict[str, FieldValue],
+        outputs: Sequence[OutputSpec],
+    ) -> None:
+        """Adds an extra document that is sent to each of the given outputs. If the processed
+        event has an id, all extra events of the document share an id derived from it."""
+        event_id = None
+        if self._event.event_id is not None:
+            event_id = derive_extra_event_id(
+                self.name, self._current_rule.id, self._event.event_id, self._extra_data_ordinal
+            )
+            self._extra_data_ordinal += 1
+        for spec in outputs:
+            self._event.extra_data.append(
+                event_class(
+                    data,
+                    event_id=event_id,
+                    output_name=spec.output_name,
+                    output_target=spec.output_target,
+                )
+            )
 
     @abstractmethod
     async def _apply_rules(self, event: dict, rule: "Rule"): ...  # pragma: no cover

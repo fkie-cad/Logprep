@@ -307,15 +307,7 @@ class Pseudonymizer(FieldManager):
             for extra in self._event.extra_data
         ):
             # copy, as the cached dict is shared between events
-            pseudonym_data: dict[str, FieldValue] = dict(pseudonym_dict)
-            for spec in self.config.outputs:
-                self._event.extra_data.append(
-                    PseudonymEvent(
-                        pseudonym_data,
-                        output_name=spec.output_name,
-                        output_target=spec.output_target,
-                    )
-                )
+            self._add_extra_data(PseudonymEvent, dict(pseudonym_dict), self.config.outputs)
 
     def _pseudonymize_string(self, value: str) -> str:
         pseudonym_dict = self._get_pseudonym_dict(value)
