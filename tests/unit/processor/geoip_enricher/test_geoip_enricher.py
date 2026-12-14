@@ -16,7 +16,7 @@ import responses
 from geoip2.errors import AddressNotFoundError
 
 from logprep.abc.processor import Processor
-from tests.conftest import ProcessorFailureTestCase, ProcessorTestCase, to_pytest_params
+from tests.conftest import ProcessorFailureTestCase, ProcessorTestCase
 from tests.unit.processor.base import BaseProcessorTestCase
 
 
@@ -412,7 +412,7 @@ class TestGeoipEnricher(BaseProcessorTestCase):
         "tree_config": "tests/testdata/unit/shared_data/tree_config.json",
     }
 
-    @pytest.mark.parametrize("case", to_pytest_params(test_cases))
+    @pytest.mark.parametrize("case", test_cases, ids=lambda c: c.id)
     def test_testcases(self, case: ProcessorTestCase, provision_context):
         provision_context(case.context)
         config = deepcopy(self.CONFIG)
@@ -425,7 +425,7 @@ class TestGeoipEnricher(BaseProcessorTestCase):
 
         assert case.event == case.expected
 
-    @pytest.mark.parametrize("case", to_pytest_params(failure_test_cases))
+    @pytest.mark.parametrize("case", failure_test_cases, ids=lambda c: c.id)
     def test_failure_testcases(self, case: ProcessorFailureTestCase, provision_context):
         provision_context(case.context)
         config = deepcopy(self.CONFIG)

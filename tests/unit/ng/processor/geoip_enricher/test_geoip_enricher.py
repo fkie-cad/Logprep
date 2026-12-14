@@ -20,7 +20,6 @@ from tests.conftest import (
     Endpoint,
     ProcessorFailureTestCase,
     ProcessorTestCase,
-    to_pytest_params,
 )
 from tests.unit.ng.processor.base import BaseProcessorTestCase
 from tests.unit.processor.geoip_enricher.test_geoip_enricher import (
@@ -109,7 +108,7 @@ class TestGeoipEnricher(BaseProcessorTestCase[GeoipEnricher]):
         "tree_config": "tests/testdata/unit/shared_data/tree_config.json",
     }
 
-    @pytest.mark.parametrize("case", to_pytest_params(test_cases))
+    @pytest.mark.parametrize("case", test_cases, ids=lambda c: c.id)
     async def test_testcases(self, case: ProcessorTestCase, provision_context):
         provision_context(*(case.context or []))
         config = deepcopy(self.CONFIG)
@@ -121,7 +120,7 @@ class TestGeoipEnricher(BaseProcessorTestCase[GeoipEnricher]):
 
         assert event.data == case.expected
 
-    @pytest.mark.parametrize("case", to_pytest_params(failure_test_cases))
+    @pytest.mark.parametrize("case", failure_test_cases, ids=lambda c: c.id)
     async def test_failure_testcases(self, case: ProcessorFailureTestCase, provision_context):
         provision_context(*(case.context or []))
         config = deepcopy(self.CONFIG)
