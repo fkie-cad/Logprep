@@ -20,6 +20,7 @@
 * docs: enable syntax highlighting based on file extensions for included file contents
 * benchmark: add `--processor-benchmark` flag to pytest
 * test: improve `selective_extractor` test cases
+* util: `extra_events` from any processor now get a deterministic ID if event_id is enabled
 
 ### Bugfix
 * pre_detector: both matching of compressed and uncompressed IPv6 IPs in `ip_alerter` does now work
@@ -60,7 +61,6 @@
 * ci: make push-mirror warn (not fail) and push affected branch only
 * test: improve `string_splitter` test cases
 * docs: adapt `testcase-renderer` to support both legacy and new test case structures
-* util: `extra_events` from any processor now get a deterministic ID if event_id is enabled
 
 ### Bugfix
 * ng: prevent refresh callback failures from interrupting subsequent callbacks
