@@ -24,6 +24,9 @@
 * pre_detector: failed matching of a single IP does no longer cause networks to automatically not match in `ip_alerter`
 * ng: logging from threads without an event loop no longer raises
 * processor: fix handling of present non-string elements in an event tag-list
+* ng: errors of a timer-triggered flush now fail the batching worker instead of being logged and ignored
+* ng: exit with an error code instead of 0 when the pipeline fails at runtime
+* ng: cancelling the pipeline no longer leaves worker and flush timer tasks running
 
 ## 23.0.0
 ### Breaking
