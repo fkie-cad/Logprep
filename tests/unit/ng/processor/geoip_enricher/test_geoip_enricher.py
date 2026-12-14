@@ -432,10 +432,7 @@ class TestGeoipEnricher(BaseProcessorTestCase[GeoipEnricher]):
         config = copy.deepcopy(self.CONFIG)
         config["db_path"] = geoip_database_path
 
-        async with self.create_and_setup_processor(
-            config_patch=config,
-            override_shared=True,
-        ):
+        async with self.create_and_setup_processor(config_patch=config):
             logprep_tmp_dir = Path(tempfile.gettempdir()) / "logprep"
             downloaded_file = logprep_tmp_dir / f"{self.object.name}.mmdb"
 

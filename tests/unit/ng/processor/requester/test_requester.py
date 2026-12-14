@@ -44,8 +44,7 @@ class TestRequester(BaseProcessorTestCase[Requester]):
         event = LogEvent(case.event, original=b"", input_meta=InputMeta())
 
         async with self.create_and_setup_processor(
-            config_patch={"rules": [case.rule]},
-            override_shared=True,
+            config_patch={"rules": [case.rule]}
         ) as processor:
             await processor.process(event)
 
@@ -60,8 +59,7 @@ class TestRequester(BaseProcessorTestCase[Requester]):
         event = LogEvent(case.event, original=b"", input_meta=InputMeta())
 
         async with self.create_and_setup_processor(
-            config_patch={"rules": [case.rule]},
-            override_shared=True,
+            config_patch={"rules": [case.rule]}
         ) as processor:
             result = await processor.process(event)
 
@@ -77,8 +75,7 @@ class TestRequester(BaseProcessorTestCase[Requester]):
         event = LogEvent(case.event, original=b"", input_meta=InputMeta())
 
         async with self.create_and_setup_processor(
-            config_patch={"rules": [case.rule]},
-            override_shared=True,
+            config_patch={"rules": [case.rule]}
         ) as processor:
             with mock.patch.object(
                 processor._session,
