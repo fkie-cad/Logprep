@@ -26,9 +26,9 @@
 * docs: enable syntax highlighting based on file extensions for included file contents
 * benchmark: add `--processor-benchmark` flag to pytest
 * test: improve `selective_extractor` test cases
+* util: `extra_events` from any processor now get a deterministic ID if event_id is enabled
 * test: standardize `geoip_enricher` tests in both NG and non-NG
 * docs: extend `geoip_enricher` documentation with generated test case examples
-* util: `extra_events` from any processor now get a deterministic ID if event_id is enabled
 * ng: produce each batch at once on a dedicated thread in `confluentkafka_output`
 * ng: add `send_time_per_batch` and `number_of_serialization_errors` metrics to `confluentkafka_output`
 * ng: default `client.id` of `confluentkafka_output` to `POD_NAME`, else the host's FQDN
