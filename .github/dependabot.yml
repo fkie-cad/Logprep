@@ -23,6 +23,9 @@ updates:
       prefix: "ci"
   - package-ecosystem: uv
     directory: /
+    ignore:
+      - dependency-name: "scikit-learn"
+        versions: [">1.8"]
     pull-request-branch-name:
       separator: "-"
     schedule:
