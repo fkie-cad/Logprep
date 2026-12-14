@@ -284,8 +284,8 @@ class ConfluentKafkaOutput(Output):
 
     __slots__ = ["_producer", "_executor", "_fatal_error", "_stopping"]
 
-    _producer: Producer
-    _executor: ThreadPoolExecutor
+    _producer: Producer | None
+    _executor: ThreadPoolExecutor | None
     """Single thread for producing, flushing and closing via the producer"""
 
     _fatal_error: KafkaError | None
@@ -293,8 +293,8 @@ class ConfluentKafkaOutput(Output):
 
     def __init__(self, name: str, configuration: "ConfluentKafkaOutput.Config"):
         super().__init__(name, configuration)
-        self._producer = None  # type: ignore[assignment]
-        self._executor = None  # type: ignore[assignment]
+        self._producer = None
+        self._executor = None
         self._fatal_error: KafkaError | None = None
         self._stopping = threading.Event()
 
@@ -361,6 +361,7 @@ class ConfluentKafkaOutput(Output):
 
     async def _run(self, func: Callable[[], _T]) -> _T:
         """Run a blocking producer call on the producer thread"""
+        assert self._executor is not None, "output not initialized"
         return await asyncio.get_running_loop().run_in_executor(self._executor, func)
 
     @Metric.measure_time(metric_name="processing_time_per_event")
@@ -389,6 +390,8 @@ class ConfluentKafkaOutput(Output):
     def _flush(self, abort: threading.Event) -> int:
         """Wait until delivered or failed, in slices to react to an abort or stop.
         Returns the number of undelivered messages."""
+        assert self._producer is not None, "output not initialized"
+
         start = time.monotonic()
         stalled = False
 
@@ -417,6 +420,8 @@ class ConfluentKafkaOutput(Output):
     def _produce_batch(self, topic: str, events: list[OutputEvent]) -> None:
         """Queue events in one call. Messages librdkafka rejects right away
         (e.g. queue full) get an `_error` and no delivery report."""
+        assert self._producer is not None, "output not initialized"
+
         messages, produced = [], []
         for event in events:
             try:
@@ -449,6 +454,7 @@ class ConfluentKafkaOutput(Output):
     def _purge(self) -> None:
         """Drop all pending messages; their delivery reports fail the events.
         Purging in-flight messages too guarantees no report arrives after this call."""
+        assert self._producer is not None, "output not initialized"
         self._producer.purge(in_queue=True, in_flight=True, blocking=True)
         self._producer.poll(0)
 
@@ -462,7 +468,8 @@ class ConfluentKafkaOutput(Output):
     async def health(self) -> bool:  # type: ignore[override]
         """Ask the broker whether the default topic exists. Unhealthy after a fatal error.
         Not run on the producer thread, so a flush waiting for delivery does not block it."""
-        if self._fatal_error is not None or not await super().health():
+
+        if self._producer is None or self._fatal_error is not None or not await super().health():
             return False
 
         try:
@@ -496,10 +503,15 @@ class ConfluentKafkaOutput(Output):
         self._stopping.set()  # a store still waiting would block the producer thread otherwise
         if self._producer is not None:
             await self._run(self._close_producer)
+            self._producer = None
+        if self._executor:
             self._executor.shutdown()
+            self._executor = None
         await super().shut_down()
 
     def _close_producer(self) -> None:
+        assert self._producer is not None, "output not initialized"
+
         self._producer.poll(0)  # serve pending events which would mess with `len`
         if remaining := len(self._producer):
             # every store waits for its messages, so only an aborted store leaves some behind
