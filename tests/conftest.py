@@ -188,7 +188,7 @@ async def provision_context(
     monkeypatch: pytest.MonkeyPatch,
     pytestconfig: pytest.Config,
     benchmark_settings: BenchmarkSettings,
-) -> AsyncGenerator[Callable[[Any], None], None]:
+) -> AsyncGenerator[Callable[..., None], None]:
     """Provision file and HTTP mocks for sync requests and async aiohttp clients."""
     project_root = pytestconfig.rootpath
 
