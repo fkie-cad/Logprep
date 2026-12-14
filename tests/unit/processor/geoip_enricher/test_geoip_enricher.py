@@ -16,8 +16,8 @@ import responses
 from geoip2.errors import AddressNotFoundError
 
 from logprep.abc.processor import Processor
-from tests.conftest import ProcessorFailureTestCase, ProcessorTestCase
 from tests.unit.processor.base import BaseProcessorTestCase
+from tests.utils import ProcessorFailureTestCase, ProcessorTestCase
 
 
 class ReaderMock(mock.MagicMock):

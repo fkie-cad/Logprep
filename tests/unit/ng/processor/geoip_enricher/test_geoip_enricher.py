@@ -16,11 +16,6 @@ from geoip2.errors import AddressNotFoundError
 
 from logprep.ng.abc.event import InputMeta, LogEvent
 from logprep.ng.processor.geoip_enricher.processor import GeoipEnricher
-from tests.conftest import (
-    Endpoint,
-    ProcessorFailureTestCase,
-    ProcessorTestCase,
-)
 from tests.unit.ng.processor.base import BaseProcessorTestCase
 from tests.unit.processor.geoip_enricher.test_geoip_enricher import (
     failure_test_cases as non_ng_failure_test_cases,
@@ -28,6 +23,7 @@ from tests.unit.processor.geoip_enricher.test_geoip_enricher import (
 from tests.unit.processor.geoip_enricher.test_geoip_enricher import (
     test_cases as non_ng_test_cases,
 )
+from tests.utils import Endpoint, ProcessorFailureTestCase, ProcessorTestCase
 
 
 class ReaderMock(mock.MagicMock):
