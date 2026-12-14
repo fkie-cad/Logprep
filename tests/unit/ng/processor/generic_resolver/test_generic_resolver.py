@@ -16,7 +16,7 @@ from logprep.ng.processor.generic_resolver.processor import GenericResolver
 from logprep.ng.util.getter import HttpGetter
 from logprep.processor.base.exceptions import FieldExistsWarning
 from logprep.util.defaults import ENV_NAME_LOGPREP_GETTER_CONFIG
-from tests.conftest import FIELD_VALUE_TEST_CASES, mock_env
+from tests.conftest import FIELD_VALUE_TEST_CASES
 from tests.unit.ng.processor.base import BaseProcessorTestCase
 from tests.unit.processor.generic_resolver.test_generic_resolver import (
     failure_test_cases as non_ng_failure_testcases,
@@ -24,6 +24,7 @@ from tests.unit.processor.generic_resolver.test_generic_resolver import (
 from tests.unit.processor.generic_resolver.test_generic_resolver import (
     test_cases as non_ng_testcases,
 )
+from tests.utils import mock_env
 
 test_cases = deepcopy(non_ng_testcases)
 failure_test_cases = deepcopy(non_ng_failure_testcases)

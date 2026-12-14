@@ -42,6 +42,16 @@ in a capture group and therefore pseudonymizes it completely.
    :undoc-members:
    :inherited-members:
    :noindex:
+
+Examples for pseudonymizer:
+---------------------------
+The following examples assume the processor has been configured with proper keys for
+`pubkey_analyst` and `pubkey_depseudo`. Further, all examples which contain a file called
+`pseudonymizer_regex_mapping.yml` have this file path set as `regex_mapping` attribute.
+
+.. datatemplate:import-module:: tests.unit.processor.pseudonymizer.test_pseudonymizer
+   :template: testcase-renderer.tmpl
+
 """
 
 import re
@@ -84,8 +94,10 @@ class PseudonymizerRule(FieldManagerRule):
 
     @property
     def pseudonyms(self) -> dict[str, re.Pattern]:
+        """Get pseudonyms"""
         return typing.cast(PseudonymizerRule.Config, self._config).mapping
 
     @property
     def url_fields(self) -> list[str]:
+        """Get url fields"""
         return typing.cast(PseudonymizerRule.Config, self._config).url_fields

@@ -1,10 +1,12 @@
 .. -*- mode: rst -*-
 
-{% macro block(label, lang, code) %}
+{% macro block(label, lang, code, preformatted=false) %}
 .. code-block:: {{ lang }}
    :caption: {{ label }}
 
-   {% if lang == "yaml" %}
+   {% if preformatted or lang == "text" %}
+   {{ code | string | indent(width=3) }}
+   {%- elif lang == "yaml" -%}
    {{ code | yaml_pretty | indent(width=3) }}
    {%- elif lang == "json" -%}
    {{ code | json_pretty | indent(width=3) }}
@@ -26,10 +28,27 @@
 {% endif %}
 
    {{ block("Rule configuration", "yaml", rule) | indent(width=3) }}
-   {% if context %}
+   {% if context and context is mapping %}
       {% for path, spec in context.items() %}
          {% if spec is mapping and spec.body is defined %}
             {{- block("Content of ``" ~ path ~ "``", "yaml", spec.body) | indent(width=3) }}
+         {% endif %}
+      {% endfor %}
+   {% elif context %}
+      {% for spec in context %}
+         {% if spec is file %}
+            {% if spec.content is defined and spec.content is not none %}
+               {% set lang = "text" if spec.content is string else "yaml" %}
+               {{ block("Content of ``" ~ spec.path ~ "``", lang, spec.content) | indent(width=3) }}
+            {% elif spec.source_path is defined and spec.source_path is not none %}
+               {% set source_path = spec.source_path | string %}
+               {% set extension = source_path.rsplit(".", 1)[-1] | lower %}
+               {% set lang = {"yml": "yaml", "yaml": "yaml", "json": "json"}.get(extension, "text") %}
+               {% set content -%}
+                  {% include source_path.removeprefix("tests/testdata/") %}
+               {%- endset %}
+               {{ block("Content of ``" ~ spec.path ~ "``", lang, content, preformatted=true) | indent(width=3) }}
+            {% endif %}
          {% endif %}
       {% endfor %}
    {% endif %}

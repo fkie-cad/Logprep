@@ -15,7 +15,8 @@ from logprep.processor.generic_resolver.rule import (
 )
 from logprep.util.defaults import ENV_NAME_LOGPREP_GETTER_CONFIG
 from logprep.util.getter import HttpGetter, RefreshableGetter
-from tests.conftest import FIELD_VALUE_TEST_CASES, mock_env
+from tests.conftest import FIELD_VALUE_TEST_CASES
+from tests.utils import mock_env
 
 
 @pytest.fixture(name="rule_definition")

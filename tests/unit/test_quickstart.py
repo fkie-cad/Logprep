@@ -3,7 +3,7 @@ from unittest import mock
 import pytest
 
 from logprep import run_logprep
-from tests.conftest import mock_env
+from tests.utils import mock_env
 
 
 class TestExampleCompose:

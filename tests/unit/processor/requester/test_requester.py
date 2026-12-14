@@ -1,69 +1,74 @@
 # pylint: disable=missing-docstring
+# pyling: disable=redefined-outer-name
+# pylint: disable=no-member
+
 import re
+from copy import deepcopy
 
 import pytest
 import responses
 from requests import ConnectTimeout, HTTPError
-from responses import matchers
 
 from tests.unit.processor.base import BaseProcessorTestCase
+from tests.utils import Endpoint, ProcessorTestCase
 
 test_cases = [
-    pytest.param(
-        {"filter": "message", "requester": {"url": "http://mock-mock", "method": "GET"}},
-        {"message": "the message"},
-        {"message": "the message"},
-        {"method": "GET", "url": "http://mock-mock", "status": 200},
+    ProcessorTestCase(
         id="simple request",
+        rule={"filter": "message", "requester": {"url": "http://mock-mock", "method": "GET"}},
+        event={"message": "the message"},
+        expected={"message": "the message"},
+        context=[Endpoint(url="http://mock-mock")],
     ),
-    pytest.param(
-        {"filter": "message", "requester": {"url": "${url}", "method": "GET"}},
-        {"message": "the message", "url": "http://mock-mock"},
-        {"message": "the message", "url": "http://mock-mock"},
-        {"method": "GET", "url": "http://mock-mock", "status": 200},
+    ProcessorTestCase(
         id="request with url from field",
+        rule={"filter": "message", "requester": {"url": "${url}", "method": "GET"}},
+        event={"message": "the message", "url": "http://mock-mock"},
+        expected={"message": "the message", "url": "http://mock-mock"},
+        context=[Endpoint(url="http://mock-mock")],
     ),
-    pytest.param(
-        {"filter": "message", "requester": {"url": "${url}/${file}", "method": "GET"}},
-        {"message": "the message", "url": "http://mock-mock", "file": "file.yml"},
-        {"message": "the message", "url": "http://mock-mock", "file": "file.yml"},
-        {"method": "GET", "url": "http://mock-mock/file.yml", "status": 200},
+    ProcessorTestCase(
         id="request with url from different fields",
+        rule={"filter": "message", "requester": {"url": "${url}/${file}", "method": "GET"}},
+        event={"message": "the message", "url": "http://mock-mock", "file": "file.yml"},
+        expected={"message": "the message", "url": "http://mock-mock", "file": "file.yml"},
+        context=[Endpoint(url="http://mock-mock/file.yml")],
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        id="request with url from different escaped fields",
+        rule={
             "filter": "message",
             "requester": {"url": "${m\\\\y\\.url}/${my\\.file}", "method": "GET"},
         },
-        {"message": "the message", "m\\y.url": "http://mock-mock", "my.file": "file.yml"},
-        {"message": "the message", "m\\y.url": "http://mock-mock", "my.file": "file.yml"},
-        {"method": "GET", "url": "http://mock-mock/file.yml", "status": 200},
-        id="request with url from different escaped fields",
+        event={"message": "the message", "m\\y.url": "http://mock-mock", "my.file": "file.yml"},
+        expected={"message": "the message", "m\\y.url": "http://mock-mock", "my.file": "file.yml"},
+        context=[Endpoint(url="http://mock-mock/file.yml")],
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        id="request with url from escaped fields and special characters",
+        rule={
             "filter": 'value\\.nl: "\n" AND value\\.tab: "\t" AND value\\.backslash: "\\"',
             "requester": {"url": "${url}/${file}", "method": "GET"},
         },
-        {
+        event={
             "value.nl": "\n",
             "value.tab": "\t",
             "value.backslash": "\\",
             "url": "http://mock-mock",
             "file": "file.yml",
         },
-        {
+        expected={
             "value.nl": "\n",
             "value.tab": "\t",
             "value.backslash": "\\",
             "url": "http://mock-mock",
             "file": "file.yml",
         },
-        {"method": "GET", "url": "http://mock-mock/file.yml", "status": 200},
-        id="request with url from escaped fields and special characters",
+        context=[Endpoint(url="http://mock-mock/file.yml")],
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        id="post request with json",
+        rule={
             "filter": "message",
             "requester": {
                 "url": "http://mock-mock",
@@ -71,13 +76,17 @@ test_cases = [
                 "json": {"the": "json value"},
             },
         },
-        {"message": "the message", "url": "http://mock-mock"},
-        {"message": "the message", "url": "http://mock-mock"},
-        {"method": "POST", "url": "http://mock-mock/", "status": 200},
-        id="post request with json",
+        event={"message": "the message", "url": "http://mock-mock"},
+        expected={"message": "the message", "url": "http://mock-mock"},
+        context=[
+            Endpoint(
+                method="POST", url="http://mock-mock", expected_request_json={"the": "json value"}
+            )
+        ],
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        id="post request with json from fields",
+        rule={
             "filter": "message",
             "requester": {
                 "url": "http://mock-mock",
@@ -85,18 +94,19 @@ test_cases = [
                 "json": {"the": "${message}"},
             },
         },
-        {"message": "the message", "url": "http://mock-mock"},
-        {"message": "the message", "url": "http://mock-mock"},
-        {
-            "method": "POST",
-            "url": "http://mock-mock/",
-            "match": [matchers.json_params_matcher({"the": "the message"})],
-            "status": 200,
-        },
-        id="post request with json from fields",
+        event={"message": "the message", "url": "http://mock-mock"},
+        expected={"message": "the message", "url": "http://mock-mock"},
+        context=[
+            Endpoint(
+                method="POST",
+                url="http://mock-mock/",
+                expected_request_json={"the": "the message"},
+            )
+        ],
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        id="post request with complex json and url from dotted fields",
+        rule={
             "filter": "message",
             "requester": {
                 "url": "http://${message.url}",
@@ -104,19 +114,19 @@ test_cases = [
                 "json": {"${message.key}": "${message.value}"},
             },
         },
-        {"message": {"url": "mock-mock", "key": "keyvalue", "value": "valuevalue"}},
-        {"message": {"url": "mock-mock", "key": "keyvalue", "value": "valuevalue"}},
-        {
-            "method": "POST",
-            "url": "http://mock-mock/",
-            "match": [matchers.json_params_matcher({"keyvalue": "valuevalue"})],
-            "content_type": "application/json",
-            "status": 200,
-        },
-        id="post request with complex json and url from dotted fields",
+        event={"message": {"url": "mock-mock", "key": "keyvalue", "value": "valuevalue"}},
+        expected={"message": {"url": "mock-mock", "key": "keyvalue", "value": "valuevalue"}},
+        context=[
+            Endpoint(
+                method="POST",
+                url="http://mock-mock/",
+                expected_request_json={"keyvalue": "valuevalue"},
+            )
+        ],
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        id="post request with complex json and url from escaped dotted fields",
+        rule={
             "filter": "message",
             "requester": {
                 "url": "http://${message.action\\.url}",
@@ -124,19 +134,23 @@ test_cases = [
                 "json": {"${message.comp\\\\lex\\.key}": "${message.complex\\.value}"},
             },
         },
-        {"message": {"action.url": "mock-mock", "comp\\lex.key": "key", "complex.value": "value"}},
-        {"message": {"action.url": "mock-mock", "comp\\lex.key": "key", "complex.value": "value"}},
-        {
-            "method": "POST",
-            "url": "http://mock-mock/",
-            "match": [matchers.json_params_matcher({"key": "value"})],
-            "content_type": "application/json",
-            "status": 200,
+        event={
+            "message": {"action.url": "mock-mock", "comp\\lex.key": "key", "complex.value": "value"}
         },
-        id="post request with complex json and url from escaped dotted fields",
+        expected={
+            "message": {"action.url": "mock-mock", "comp\\lex.key": "key", "complex.value": "value"}
+        },
+        context=[
+            Endpoint(
+                method="POST",
+                url="http://mock-mock/",
+                expected_request_json={"key": "value"},
+            )
+        ],
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        id="get request with auth from kwargs",
+        rule={
             "filter": "message",
             "requester": {
                 "url": "http://mock-mock/",
@@ -144,17 +158,13 @@ test_cases = [
                 "auth": ["username", "password"],
             },
         },
-        {"message": "the message"},
-        {"message": "the message"},
-        {
-            "method": "GET",
-            "url": "http://mock-mock/",
-            "status": 200,
-        },
-        id="get request with auth from kwargs",
+        event={"message": "the message"},
+        expected={"message": "the message"},
+        context=[Endpoint(url="http://mock-mock")],
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        id="post request with templated data",
+        rule={
             "filter": "message",
             "requester": {
                 "url": "http://mock-mock/",
@@ -162,49 +172,33 @@ test_cases = [
                 "data": "fielddata ${message}",
             },
         },
-        {"message": "the message"},
-        {"message": "the message"},
-        {
-            "method": "GET",
-            "url": "http://mock-mock/",
-            "status": 200,
-        },
-        id="post request with templated data",
+        event={"message": "the message"},
+        expected={"message": "the message"},
+        context=[Endpoint(url="http://mock-mock")],
     ),
-    pytest.param(
-        {
-            "filter": "message",
-            "requester": {"url": "http://mock-mock/", "method": "GET", "target_field": "result"},
-        },
-        {"message": "the message"},
-        {"message": "the message", "result": {"testkey": "testresult"}},
-        {
-            "method": "GET",
-            "url": "http://mock-mock/",
-            "json": {"testkey": "testresult"},
-            "content_type": "application/json",
-            "status": 200,
-        },
+    ProcessorTestCase(
         id="parses json result to target field",
-    ),
-    pytest.param(
-        {
+        rule={
             "filter": "message",
             "requester": {"url": "http://mock-mock/", "method": "GET", "target_field": "result"},
         },
-        {"message": "the message"},
-        {"message": "the message", "result": "the body"},
-        {
-            "method": "GET",
-            "url": "http://mock-mock/",
-            "body": "the body",
-            "content_type": "text/plain",
-            "status": 200,
-        },
-        id="parses text result to target field",
+        event={"message": "the message"},
+        expected={"message": "the message", "result": {"testkey": "testresult"}},
+        context=[Endpoint(url="http://mock-mock/", json={"testkey": "testresult"})],
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        id="parses text result to target field",
+        rule={
+            "filter": "message",
+            "requester": {"url": "http://mock-mock/", "method": "GET", "target_field": "result"},
+        },
+        event={"message": "the message"},
+        expected={"message": "the message", "result": "the body"},
+        context=[Endpoint(url="http://mock-mock", body="the body")],
+    ),
+    ProcessorTestCase(
+        id="parses json result with simple target field mapping",
+        rule={
             "filter": "message",
             "requester": {
                 "url": "http://mock-mock/",
@@ -212,19 +206,18 @@ test_cases = [
                 "target_field_mapping": {"key1.key2.key3": "result.custom"},
             },
         },
-        {"message": "the message"},
-        {"message": "the message", "result": {"custom": "value"}},
-        {
-            "method": "GET",
-            "url": "http://mock-mock/",
-            "json": {"key1": {"key2": {"key3": "value"}}},
-            "content_type": "text/plain",
-            "status": 200,
-        },
-        id="parses json result with simple target field mapping",
+        event={"message": "the message"},
+        expected={"message": "the message", "result": {"custom": "value"}},
+        context=[
+            Endpoint(
+                url="http://mock-mock/",
+                json={"key1": {"key2": {"key3": "value"}}},
+            )
+        ],
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        id="use target_field and target_field_mapping at the same time, with error in target_field",
+        rule={
             "filter": "message",
             "requester": {
                 "url": "http://mock-mock/",
@@ -233,19 +226,22 @@ test_cases = [
                 "target_field_mapping": {"key1.key2.key3": "result.custom"},
             },
         },
-        {"message": "the message"},
-        {"message": "the message", "result": {"custom": "value"}, "tags": ["_requester_failure"]},
-        {
-            "method": "GET",
-            "url": "http://mock-mock/",
-            "json": {"key1": {"key2": {"key3": "value"}}},
-            "content_type": "text/plain",
-            "status": 200,
+        event={"message": "the message"},
+        expected={
+            "message": "the message",
+            "result": {"custom": "value"},
+            "tags": ["_requester_failure"],
         },
-        id="use target_field and target_field_mapping at the same time, with error in target_field",
+        context=[
+            Endpoint(
+                url="http://mock-mock/",
+                json={"key1": {"key2": {"key3": "value"}}},
+            )
+        ],
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        id="parses json result with simple target field mapping and overwrite target",
+        rule={
             "filter": "message",
             "requester": {
                 "url": "http://mock-mock/",
@@ -254,19 +250,18 @@ test_cases = [
                 "overwrite_target": True,
             },
         },
-        {"message": "the message", "result": {"custom", "preexisting"}},
-        {"message": "the message", "result": {"custom": "value"}},
-        {
-            "method": "GET",
-            "url": "http://mock-mock/",
-            "json": {"key1": {"key2": {"key3": "value"}}},
-            "content_type": "text/plain",
-            "status": 200,
-        },
-        id="parses json result with simple target field mapping and overwrite target",
+        event={"message": "the message", "result": {"custom": "preexisting"}},
+        expected={"message": "the message", "result": {"custom": "value"}},
+        context=[
+            Endpoint(
+                url="http://mock-mock/",
+                json={"key1": {"key2": {"key3": "value"}}},
+            )
+        ],
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        id="parses json list result with simple target field mapping and overwrite target",
+        rule={
             "filter": "message",
             "requester": {
                 "url": "http://mock-mock/",
@@ -275,19 +270,18 @@ test_cases = [
                 "overwrite_target": True,
             },
         },
-        {"message": "the message", "result": {"custom", "preexisting"}},
-        {"message": "the message", "result": {"custom": "value"}},
-        {
-            "method": "GET",
-            "url": "http://mock-mock/",
-            "json": {"key1": [{"key2": {"key3": "value"}}]},
-            "content_type": "text/plain",
-            "status": 200,
-        },
-        id="parses json list result with simple target field mapping and overwrite target",
+        event={"message": "the message", "result": {"custom": "preexisting"}},
+        expected={"message": "the message", "result": {"custom": "value"}},
+        context=[
+            Endpoint(
+                url="http://mock-mock/",
+                json={"key1": [{"key2": {"key3": "value"}}]},
+            )
+        ],
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        id="parses text result to preexisting target field",
+        rule={
             "filter": "message",
             "requester": {
                 "url": "http://mock-mock/",
@@ -296,19 +290,18 @@ test_cases = [
                 "overwrite_target": True,
             },
         },
-        {"message": "the message", "result": "preexisting"},
-        {"message": "the message", "result": "the body"},
-        {
-            "method": "GET",
-            "url": "http://mock-mock/",
-            "body": "the body",
-            "content_type": "text/plain",
-            "status": 200,
-        },
-        id="parses text result to preexisting target field",
+        event={"message": "the message", "result": "preexisting"},
+        expected={"message": "the message", "result": "the body"},
+        context=[
+            Endpoint(
+                url="http://mock-mock/",
+                body="the body",
+            )
+        ],
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        id="deletes source fields",
+        rule={
             "filter": "message",
             "requester": {
                 "url": "http://${domain}/",
@@ -318,19 +311,13 @@ test_cases = [
                 "delete_source_fields": True,
             },
         },
-        {"message": "the message", "domain": "mock-mock", "field1": "key", "field2": "value"},
-        {"message": "the message", "result": "the body"},
-        {
-            "method": "GET",
-            "url": "http://mock-mock/",
-            "body": "the body",
-            "content_type": "text/plain",
-            "status": 200,
-        },
-        id="deletes source fields",
+        event={"message": "the message", "domain": "mock-mock", "field1": "key", "field2": "value"},
+        expected={"message": "the message", "result": "the body"},
+        context=[Endpoint(url="http://mock-mock", body="the body")],
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        id="merge response with existing dict",
+        rule={
             "filter": "data",
             "requester": {
                 "url": "http://localhost/",
@@ -340,16 +327,14 @@ test_cases = [
                 "merge_with_target": True,
             },
         },
-        {"data": {"existing": "data"}},
-        {"data": {"existing": "data", "new-data": {"dict": "value"}}},
-        {
-            "method": "GET",
-            "url": "http://localhost/",
-            "json": {"new-data": {"dict": "value"}},
-            "content_type": "text/plain",
-            "status": 200,
-        },
-        id="merge response with existing dict",
+        event={"data": {"existing": "data"}},
+        expected={"data": {"existing": "data", "new-data": {"dict": "value"}}},
+        context=[
+            Endpoint(
+                url="http://localhost/",
+                json={"new-data": {"dict": "value"}},
+            )
+        ],
     ),
 ]
 
@@ -426,14 +411,14 @@ class TestRequester(BaseProcessorTestCase):
         "rules": ["tests/testdata/unit/requester/rules"],
     }
 
-    @responses.activate
-    @pytest.mark.parametrize("rule, event, expected, response_kwargs", test_cases)
-    def test_testcases(self, rule, event, expected, response_kwargs):
-        responses.add(responses.Response(**response_kwargs))
-        self._load_rule(rule)
-        self.object.process(event)
-        assert event == expected
-        assert len(responses.calls) == 1
+    @pytest.mark.parametrize("testcase", test_cases, ids=lambda c: c.id)
+    def test_testcases(self, testcase, provision_context):
+        provision_context(testcase.context)
+        self._load_rule(testcase.rule)
+        event = deepcopy(testcase.event)
+        result = self.object.process(event)
+        assert not result.errors
+        assert event == testcase.expected
 
     @responses.activate
     @pytest.mark.parametrize(

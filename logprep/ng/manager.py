@@ -75,10 +75,7 @@ class PipelineManager:
                 workflow_config,
             )
         except (CancelledError, Exception):
-            logger.error(
-                "PipelineManager.setup cancelled or failed; shutting down...",
-                exc_info=True,
-            )
+            logger.exception("PipelineManager.setup cancelled or failed; shutting down...")
 
             try:
                 await self._shut_down()
@@ -97,12 +94,13 @@ class PipelineManager:
             if not stop_event.is_set():
                 logger.info("Worker orchestration stopped internally; shutting down...")
         except (CancelledError, Exception):
-            logger.error("PipelineManager.run cancelled or failed; shutting down...", exc_info=True)
+            logger.exception("PipelineManager.run cancelled or failed; shutting down...")
             await self._shut_down()
             raise
         await self._shut_down()
 
     def components(self) -> Sequence[Component]:
+        """Get the components this pipeline consists of"""
         return self._components
 
     async def _shut_down(self) -> None:

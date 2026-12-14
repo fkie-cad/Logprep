@@ -16,8 +16,9 @@ from logprep.processor.base.exceptions import (
 )
 from logprep.processor.generic_adder.processor import GenericAdder
 from logprep.util.getter import HttpGetter
-from tests.conftest import FIELD_VALUE_TEST_CASES, mock_env, normalize_test_cases
+from tests.conftest import FIELD_VALUE_TEST_CASES, normalize_test_cases
 from tests.unit.processor.base import BaseProcessorTestCase
+from tests.utils import mock_env
 
 RULES_DIR_MISSING = "tests/testdata/unit/generic_adder/rules_missing"
 RULES_DIR_INVALID = "tests/testdata/unit/generic_adder/rules_invalid"

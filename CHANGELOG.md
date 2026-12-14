@@ -8,12 +8,17 @@
 ### Improvements
 * ci: fix flaky kafka broker test
 * pre_detector: use faster address parsing in `ip_alerter`
-* pre_detector: split matching IPs with TTL from permanent IPs in `ip_alerter` to improve CIDR matching performance 
-* pre_detector: group CIDR matching by their prefix length in `ip_alerter` to improve matching performance  
+* pre_detector: split matching IPs with TTL from permanent IPs in `ip_alerter` to improve CIDR matching performance
+* pre_detector: group CIDR matching by their prefix length in `ip_alerter` to improve matching performance
 * pre_detector: do not parse IPs in `ip_alerter` if no networks to match exist
 * getter: Change return type of `get_yaml` to `FieldValue`
 * domain_resolver: remove unused `caplog` from tests
 * domain_resolver: adding `test_cases` to both ng and non-ng tests 
+* test: standardize `pseudonymizer tests in both NG and non-NG
+* docs: extend `pseudonymizer` documentation with generated test case examples
+* docs: adapt the sphinx test case renderer to support typed file contexts while maintaining backward compatibility
+* docs: enable syntax highlighting based on file extensions for included file contents
+* benchmark: add `--processor-benchmark` flag to pytest
 
 ### Bugfix
 * pre_detector: both matching of compressed and uncompressed IPv6 IPs in `ip_alerter` does now work
@@ -22,6 +27,9 @@
 * ng: logging from threads without an event loop no longer raises
 * processor: fix handling of present non-string elements in an event tag-list
 * domain_resolver: fix parsing domains without schema that have a port
+* ng: errors of a timer-triggered flush now fail the batching worker instead of being logged and ignored
+* ng: exit with an error code instead of 0 when the pipeline fails at runtime
+* ng: cancelling the pipeline no longer leaves worker and flush timer tasks running
 
 ## 23.0.0
 ### Breaking

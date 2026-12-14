@@ -15,7 +15,6 @@ from logprep.ng.processor.network_comparison.rule import NetworkComparisonRule
 from logprep.ng.util.getter import HttpGetter, RefreshableGetter
 from logprep.processor.base.exceptions import ProcessingWarning
 from logprep.util.defaults import ENV_NAME_LOGPREP_GETTER_CONFIG
-from tests.conftest import Endpoint, Response, mock_env
 from tests.unit.ng.processor.base import BaseProcessorTestCase
 from tests.unit.processor.network_comparison.test_network_comparison import (
     failure_test_cases as non_ng_failure_test_cases,
@@ -26,6 +25,7 @@ from tests.unit.processor.network_comparison.test_network_comparison import (
 from tests.unit.processor.network_comparison.test_network_comparison import (
     test_cases as non_ng_test_cases,
 )
+from tests.utils import Endpoint, Response, mock_env
 
 LOCAL_BASE_PATH = "tests/testdata/unit/network_comparison/rules"
 

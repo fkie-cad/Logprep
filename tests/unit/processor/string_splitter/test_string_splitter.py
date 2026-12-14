@@ -8,8 +8,9 @@ from copy import deepcopy
 import pytest
 
 from logprep.abc.processor import Processor
-from tests.conftest import ProcessorFailureTestCase, ProcessorTestCase, to_pytest_params
+from tests.conftest import to_pytest_params
 from tests.unit.processor.base import BaseProcessorTestCase
+from tests.utils import ProcessorFailureTestCase, ProcessorTestCase
 
 example_test_cases = [
     ProcessorTestCase(

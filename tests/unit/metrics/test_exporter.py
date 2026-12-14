@@ -12,7 +12,7 @@ from prometheus_client import CollectorRegistry
 from logprep.metrics.exporter import PrometheusExporter, make_patched_asgi_app
 from logprep.util import http
 from logprep.util.configuration import MetricsConfig
-from tests.conftest import mock_env
+from tests.utils import mock_env
 
 
 @mock.patch(
