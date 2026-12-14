@@ -58,13 +58,11 @@ class TestDomainResolver(BaseProcessorTestCase[DomainResolver]):
 
     @pytest.mark.parametrize("case", test_cases, ids=lambda c: c.id)
     async def test_testcases(self, case: ProcessorTestCase):
-        case = deepcopy(case)
         event = LogEvent(case.event, original=b"", input_meta=InputMeta())
 
         async with self.create_and_setup_processor(
             config_patch={"rules": [case.rule]}
         ) as processor:
-            # Keep the original localhost/invalid-domain examples using the DNS resolver.
             if case.id in {
                 "resolve valid domain",
                 "do not resolve invalid domain",
@@ -81,7 +79,6 @@ class TestDomainResolver(BaseProcessorTestCase[DomainResolver]):
 
     @pytest.mark.parametrize("case", failure_test_cases, ids=lambda c: c.id)
     async def test_failure_testcases(self, case: ProcessorFailureTestCase):
-        case = deepcopy(case)
         event = LogEvent(case.event, original=b"", input_meta=InputMeta())
 
         async with self.create_and_setup_processor(
@@ -312,7 +309,6 @@ class TestDomainResolver(BaseProcessorTestCase[DomainResolver]):
             expected = {"client_2": "google.de", "resolved_ip": "1.2.3.4"}
 
             event = LogEvent(document, original=b"", input_meta=InputMeta())
-            # Rules have same effect, but are equal and thus one is ignored
             with mock.patch.object(processor._dns_resolver, "resolve") as mock_resolve:
                 self._mock_resolve_answer("1.2.3.4", mock_resolve)
                 await processor.process(event)

@@ -185,9 +185,8 @@ class TestDomainResolver(BaseProcessorTestCase):
 
     @pytest.mark.parametrize("case", test_cases, ids=lambda c: c.id)
     def test_testcases(self, case: ProcessorTestCase):
-        case = deepcopy(case)
         config = deepcopy(self.CONFIG)
-        config["rules"] = [deepcopy(case.rule)]
+        config["rules"] = [case.rule]
         processor = cast(
             DomainResolver, self._create_test_instance(config={"domain_resolver": config})
         )
@@ -210,9 +209,8 @@ class TestDomainResolver(BaseProcessorTestCase):
 
     @pytest.mark.parametrize("case", failure_test_cases, ids=lambda c: c.id)
     def test_failure_testcases(self, case: ProcessorFailureTestCase):
-        case = deepcopy(case)
         config = deepcopy(self.CONFIG)
-        config["rules"] = [deepcopy(case.rule)]
+        config["rules"] = [case.rule]
         processor = cast(
             DomainResolver, self._create_test_instance(config={"domain_resolver": config})
         )

@@ -423,10 +423,9 @@ class TestRequester(BaseProcessorTestCase):
 
     @pytest.mark.parametrize("case", test_cases, ids=lambda c: c.id)
     def test_testcases(self, case: ProcessorTestCase, provision_context):
-        case = deepcopy(case)
         provision_context(*(case.context or []))
         config = deepcopy(self.CONFIG)
-        config["rules"] = [deepcopy(case.rule)]
+        config["rules"] = [case.rule]
         processor = self._create_test_instance(config={"requester": config})
         assert isinstance(processor, Processor)
         processor.setup()
@@ -440,10 +439,9 @@ class TestRequester(BaseProcessorTestCase):
     def test_requester_testcases_failure_handling(
         self, case: ProcessorFailureTestCase, provision_context
     ):
-        case = deepcopy(case)
         provision_context(*(case.context or []))
         config = deepcopy(self.CONFIG)
-        config["rules"] = [deepcopy(case.rule)]
+        config["rules"] = [case.rule]
         processor = self._create_test_instance(config={"requester": config})
         assert isinstance(processor, Processor)
         processor.setup()
@@ -470,7 +468,7 @@ class TestRequester(BaseProcessorTestCase):
             )
         )
         config = deepcopy(self.CONFIG)
-        config["rules"] = [deepcopy(case.rule)]
+        config["rules"] = [case.rule]
         processor = self._create_test_instance(config={"requester": config})
         processor.setup()
 
