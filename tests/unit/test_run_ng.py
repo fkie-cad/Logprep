@@ -15,7 +15,7 @@ from logprep import run_ng
 from logprep.ng.util.configuration import Configuration, InvalidConfigurationError
 from logprep.ng.util.defaults import EXITCODES
 from logprep.run_ng import cli
-from tests.conftest import mock_env
+from tests.utils import mock_env
 
 
 @pytest.mark.skip("fix: cannot run the event loop while another loop is running")
