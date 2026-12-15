@@ -20,12 +20,14 @@
 * getter: Change return type of `get_yaml` to `FieldValue`
 * domain_resolver: remove unused `caplog` from tests
 * domain_resolver: adding `test_cases` to both ng and non-ng tests
-* test: standardize `pseudonymizer tests in both NG and non-NG
+* test: standardize `pseudonymizer` tests in both NG and non-NG
 * docs: extend `pseudonymizer` documentation with generated test case examples
 * docs: adapt the sphinx test case renderer to support typed file contexts while maintaining backward compatibility
 * docs: enable syntax highlighting based on file extensions for included file contents
 * benchmark: add `--processor-benchmark` flag to pytest
 * test: improve `selective_extractor` test cases
+* test: standardize `geoip_enricher` tests in both NG and non-NG
+* docs: extend `geoip_enricher` documentation with generated test case examples
 * util: `extra_events` from any processor now get a deterministic ID if event_id is enabled
 * ng: produce each batch at once on a dedicated thread in `confluentkafka_output`
 * ng: add `send_time_per_batch` and `number_of_serialization_errors` metrics to `confluentkafka_output`
