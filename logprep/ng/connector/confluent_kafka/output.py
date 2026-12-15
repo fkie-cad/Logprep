@@ -52,7 +52,7 @@ from attrs import define, field, validators
 from confluent_kafka import KafkaError, KafkaException, Message, Producer
 
 from logprep.metrics.metrics import CounterMetric, GaugeMetric, HistogramMetric, Metric
-from logprep.ng.abc.event import LogEvent, OutputEvent
+from logprep.ng.abc.event import OutputEvent
 from logprep.ng.abc.output import FatalOutputError, Output
 from logprep.util.environ import ENV_VARS
 from logprep.util.validators import keys_in_validator
@@ -432,8 +432,7 @@ class ConfluentKafkaOutput(Output):
                 event.mark_failed(error)
                 continue
             message = {"value": value, "callback": partial(self._on_delivery, event)}
-            # TODO changes with #1093 as all relevant forms of OutputEvent will carry an event_id
-            if self.config.use_event_id_as_key and isinstance(event, LogEvent) and event.event_id:
+            if self.config.use_event_id_as_key and event.event_id is not None:
                 message["key"] = event.event_id
             messages.append(message)
             produced.append(event)
