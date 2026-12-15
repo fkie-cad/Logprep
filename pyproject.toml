@@ -102,7 +102,7 @@ dev = [
 ]
 
 doc = [
-  "sphinx>=8.2.0,<9",
+  "sphinx>=8.2.0,<10",
   "sphinx_rtd_theme",
   "sphinxcontrib.datatemplates",
   "sphinx-design",
