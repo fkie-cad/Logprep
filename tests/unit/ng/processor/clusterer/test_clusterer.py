@@ -341,7 +341,7 @@ class TestClusterer(BaseProcessorTestCase[Clusterer]):
         clusterer_rule_1 = ClustererRule.create_from_dict(rule_1)
         clusterer_rule_2 = ClustererRule.create_from_dict(rule_2)
 
-        async with self.create_and_setup_processor(config_patch=deepcopy(self.CONFIG)) as instance:
+        async with self.create_and_setup_processor() as instance:
             assert instance._is_new_tree_iteration(clusterer_rule_1) is True
             instance._rule_tree.add_rule(clusterer_rule_1)
             assert instance._is_new_tree_iteration(clusterer_rule_2) is True
@@ -388,7 +388,7 @@ class TestClusterer(BaseProcessorTestCase[Clusterer]):
 
         rule = ClustererRule.create_from_dict(rule_definition)
 
-        async with self.create_and_setup_processor(config_patch=deepcopy(self.CONFIG)) as instance:
+        async with self.create_and_setup_processor() as instance:
             instance._rule_tree.add_rule(rule)
             instance._cluster(sample_syslog_with_pri, rule)
 
@@ -415,7 +415,7 @@ class TestClusterer(BaseProcessorTestCase[Clusterer]):
 
         rule = ClustererRule.create_from_dict(rule_definition)
 
-        async with self.create_and_setup_processor(config_patch=deepcopy(self.CONFIG)) as instance:
+        async with self.create_and_setup_processor() as instance:
             instance._rule_tree.add_rule(rule)
             instance._cluster(sample_syslog_without_pri, rule)
 
@@ -435,7 +435,7 @@ class TestClusterer(BaseProcessorTestCase[Clusterer]):
 
         rule = ClustererRule.create_from_dict(rule_definition)
 
-        async with self.create_and_setup_processor(config_patch=deepcopy(self.CONFIG)) as instance:
+        async with self.create_and_setup_processor() as instance:
             instance._rule_tree.add_rule(rule)
             event = {"message": None}
             instance._cluster(event, rule)
@@ -456,7 +456,7 @@ class TestClusterer(BaseProcessorTestCase[Clusterer]):
 
         rule = ClustererRule.create_from_dict(rule_definition)
 
-        async with self.create_and_setup_processor(config_patch=deepcopy(self.CONFIG)) as instance:
+        async with self.create_and_setup_processor() as instance:
             instance._rule_tree.add_rule(rule)
 
             event = {"message": "test signature test"}
@@ -495,7 +495,7 @@ class TestClusterer(BaseProcessorTestCase[Clusterer]):
         rule_1 = ClustererRule.create_from_dict(rule_definition_1)
         rule_2 = ClustererRule.create_from_dict(rule_definition_2)
 
-        async with self.create_and_setup_processor(config_patch=deepcopy(self.CONFIG)) as instance:
+        async with self.create_and_setup_processor() as instance:
             instance._rule_tree.add_rule(rule_1)
             instance._rule_tree.add_rule(rule_2)
             results = instance.test_rules()

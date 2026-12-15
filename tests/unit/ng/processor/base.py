@@ -157,7 +157,7 @@ class BaseProcessorTestCase(BaseComponentTestCase[ProcessorTypeT], typing.Generi
     @mock.patch("logging.Logger.isEnabledFor", return_value=True)
     @mock.patch("logging.Logger.debug")
     async def test_load_rules_with_debug(self, mock_debug, _):
-        async with self.create_and_setup_processor(config_patch=deepcopy(self.CONFIG)) as instance:
+        async with self.create_and_setup_processor() as instance:
             await instance.load_rules(
                 rules_targets=self.rules_dirs,
             )
@@ -171,7 +171,7 @@ class BaseProcessorTestCase(BaseComponentTestCase[ProcessorTypeT], typing.Generi
         assert new_rules_size > rules_size
 
     async def test_load_rules_creates_rule_with_processor_name(self):
-        async with self.create_and_setup_processor(config_patch=deepcopy(self.CONFIG)) as instance:
+        async with self.create_and_setup_processor() as instance:
             with mock.patch(
                 "logprep.processor.base.rule.Rule.create_from_dict"
             ) as mock_create_from_dict:
@@ -194,7 +194,7 @@ class BaseProcessorTestCase(BaseComponentTestCase[ProcessorTypeT], typing.Generi
         in the rules directories
         ensures that every rule in rule tree is unique
         """
-        async with self.create_and_setup_processor(config_patch=deepcopy(self.CONFIG)) as instance:
+        async with self.create_and_setup_processor() as instance:
             await instance.load_rules(rules_targets=self.rules_dirs)
             rules_size = instance._rule_tree.get_size()
             await instance.load_rules(rules_targets=self.rules_dirs)
@@ -213,7 +213,7 @@ class BaseProcessorTestCase(BaseComponentTestCase[ProcessorTypeT], typing.Generi
     async def test_process_writes_debug_messages(self, mock_debug):
         event = LogEvent({}, original=b"", input_meta=InputMeta())
 
-        async with self.create_and_setup_processor(config_patch=deepcopy(self.CONFIG)) as instance:
+        async with self.create_and_setup_processor() as instance:
             await instance.process(event)
 
         mock_debug.assert_called()
@@ -313,7 +313,7 @@ class BaseProcessorTestCase(BaseComponentTestCase[ProcessorTypeT], typing.Generi
     async def test_process_return_event_object(self):
         event = LogEvent({"some": "event"}, original=b"", input_meta=InputMeta())
 
-        async with self.create_and_setup_processor(config_patch=deepcopy(self.CONFIG)) as instance:
+        async with self.create_and_setup_processor() as instance:
             result = await instance.process(event)
 
         assert isinstance(result, LogEvent)

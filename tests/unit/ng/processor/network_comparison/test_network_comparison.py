@@ -107,7 +107,7 @@ class TestNetworkComparison(BaseProcessorTestCase[NetworkComparison]):
     async def test_multiple_rules_write_independent_target_fields(self):
         document = {"ip1": "127.0.0.1", "ip2": "127.0.0.2"}
 
-        async with self.create_and_setup_processor(config_patch=deepcopy(self.CONFIG)) as processor:
+        async with self.create_and_setup_processor() as processor:
             await processor.process(LogEvent(document, original=b"", input_meta=InputMeta()))
 
         assert document["ip_results"] == {"in_list": ["ip_only_list.txt"]}
@@ -118,7 +118,7 @@ class TestNetworkComparison(BaseProcessorTestCase[NetworkComparison]):
     async def test_multiple_rules_all_not_in_list(self):
         document = {"ip1": "8.8.8.8", "ip2": "9.9.9.9"}
 
-        async with self.create_and_setup_processor(config_patch=deepcopy(self.CONFIG)) as processor:
+        async with self.create_and_setup_processor() as processor:
             await processor.process(LogEvent(document, original=b"", input_meta=InputMeta()))
 
         assert document["ip_results"] == {"not_in_list": ["ip_only_list.txt"]}

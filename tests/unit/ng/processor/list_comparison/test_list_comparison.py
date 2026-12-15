@@ -100,7 +100,7 @@ class TestListComparison(BaseProcessorTestCase[ListComparison]):
     async def test_multiple_rules_write_independent_target_fields(self):
         document = {"user": "Mark", "system": "Franz"}
 
-        async with self.create_and_setup_processor(config_patch=deepcopy(self.CONFIG)) as processor:
+        async with self.create_and_setup_processor() as processor:
             await processor.process(LogEvent(document, original=b"", input_meta=InputMeta()))
 
         assert document["user_results"] == {"not_in_list": ["user_list.txt"]}
@@ -111,7 +111,7 @@ class TestListComparison(BaseProcessorTestCase[ListComparison]):
     async def test_multiple_rules_all_not_in_list(self):
         document = {"user": "Mark", "system": "Gamma"}
 
-        async with self.create_and_setup_processor(config_patch=deepcopy(self.CONFIG)) as processor:
+        async with self.create_and_setup_processor() as processor:
             await processor.process(LogEvent(document, original=b"", input_meta=InputMeta()))
 
         assert document["user_results"] == {"not_in_list": ["user_list.txt"]}
