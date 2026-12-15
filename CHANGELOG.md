@@ -28,8 +28,7 @@
 * test: improve `selective_extractor` test cases
 * test: standardize `requester` tests in both NG and non-NG
 * test: integrate `requester` examples into the Sphinx documentation
-* standardize `domain_resolver` tests in both NG and non-NG
-* integrate `domain_resolver` examples into the Sphinx documentation
+* test: standardize `domain_resolver` tests in both NG and non-NG
 * util: `extra_events` from any processor now get a deterministic ID if event_id is enabled
 * ng: produce each batch at once on a dedicated thread in `confluentkafka_output`
 * ng: add `send_time_per_batch` and `number_of_serialization_errors` metrics to `confluentkafka_output`
