@@ -500,20 +500,6 @@ class TestConfluentKafkaOutput(BaseOutputTestCase[ConfluentKafkaOutput]):
 
         await wait_until(lambda: producer.mock.purge.called)
 
-    async def test_shut_down_stops_a_store_waiting_for_delivery(self, producer):
-        await self.object.setup()
-        producer.mock.flush.side_effect = stalled_flush(producer)
-        event = self._create_log_event({"m": 1})
-        store = asyncio.create_task(self.object.store([event]))
-        await wait_until(lambda: producer.mock.flush.call_count > 1)
-
-        await asyncio.wait_for(self.object.shut_down(), timeout=5)
-
-        await asyncio.wait_for(store, timeout=5)
-        assert event.is_failed()
-        producer.mock.purge.assert_called()
-        producer.mock.close.assert_called_once()
-
     async def test_store_does_not_purge_if_all_messages_delivered(self, producer):
         await self.object.setup()
         await self.object.store([self._create_log_event({"message": "test"})])
@@ -546,6 +532,16 @@ class TestConfluentKafkaOutput(BaseOutputTestCase[ConfluentKafkaOutput]):
             assert not await self.object.health()
         mock_error.assert_called_once_with("topic %s does not exist", "test_input_raw")
         assert self.object.metrics.number_of_errors.value == 1
+
+    async def test_health_returns_false_before_setup(self, producer):
+        assert not await self.object.health()
+        producer.mock.list_topics.assert_not_called()
+
+    async def test_health_returns_false_after_shut_down(self, producer):
+        await self.object.setup()
+        await self.object.shut_down()
+        assert not await self.object.health()
+        producer.mock.list_topics.assert_not_called()
 
     async def test_health_returns_false_after_fatal_client_error(self, producer):
         await self.object.setup()

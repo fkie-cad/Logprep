@@ -282,7 +282,7 @@ class ConfluentKafkaOutput(Output):
            - Regularly rotate your Kafka credentials and secrets.
         """
 
-    __slots__ = ["_producer", "_executor", "_fatal_error", "_stopping"]
+    __slots__ = ["_producer", "_executor", "_fatal_error"]
 
     _producer: Producer | None
     _executor: ThreadPoolExecutor | None
@@ -296,7 +296,6 @@ class ConfluentKafkaOutput(Output):
         self._producer = None
         self._executor = None
         self._fatal_error: KafkaError | None = None
-        self._stopping = threading.Event()
 
     @cached_property
     def config(self) -> Config:
@@ -388,7 +387,7 @@ class ConfluentKafkaOutput(Output):
             self._purge()
 
     def _flush(self, abort: threading.Event) -> int:
-        """Wait until delivered or failed, in slices to react to an abort or stop.
+        """Wait until delivered or failed, in slices to react to an abort.
         Returns the number of undelivered messages."""
         assert self._producer is not None, "output not initialized"
 
@@ -403,7 +402,7 @@ class ConfluentKafkaOutput(Output):
                     logger.info("messages delivered after %.1fs", time.monotonic() - start)
                 return 0
 
-            if abort.is_set() or self._stopping.is_set():
+            if abort.is_set():
                 return remaining
 
             if not stalled:
@@ -497,9 +496,8 @@ class ConfluentKafkaOutput(Output):
         await super().setup()
 
     async def shut_down(self) -> None:
-        """Stop a flush waiting for delivery, drop undelivered messages, close the producer.
-        Also called after a failed setup; the component is not set up again afterwards."""
-        self._stopping.set()  # a store still waiting would block the producer thread otherwise
+        """Drop undelivered messages and close the producer.
+        Assumes no concurrently running `store` and can be run after a failed `setup`."""
         if self._producer is not None:
             await self._run(self._close_producer)
             self._producer = None
