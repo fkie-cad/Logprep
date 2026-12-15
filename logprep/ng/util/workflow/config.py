@@ -40,7 +40,7 @@ class WorkerConfig:
     @staticmethod
     def _validate_batch_size_lt_queue_size(config: "WorkerConfig", _, batch_size: int):
         if batch_size > config.queue_size:
-            raise ValueError("batch_size needs to exceed queue_size for worker configuration")
+            raise ValueError("queue_size needs to exceed batch_size for worker configuration")
 
     batch_size: int = field(
         validator=(

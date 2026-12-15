@@ -40,6 +40,8 @@ class OutputEvent(_FailableEvent, Protocol):
     """Protocol encapsulating the aspects of an event which can be
     handed to an `Output` for sending."""
 
+    event_id: str | None
+
     data: dict[str, FieldValue]
 
     output_target: str | None
@@ -130,6 +132,8 @@ class ErrorEvent(_BaseFailableEvent, OutputEvent):
 
     data: dict[str, FieldValue] = field()
 
+    event_id: str | None = field(default=None)
+
     input_meta: InputMeta | None = field(kw_only=True, default=None)
 
     stored: bool = field(kw_only=True, default=False)
@@ -163,6 +167,7 @@ class ErrorEvent(_BaseFailableEvent, OutputEvent):
                 "event": json.dumps(event.data),
             },
             input_meta=event.input_meta,
+            event_id=event.event_id,
         )
 
     @classmethod

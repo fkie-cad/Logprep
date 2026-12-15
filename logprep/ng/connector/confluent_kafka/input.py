@@ -41,10 +41,11 @@ import asyncio
 import logging
 import typing
 from collections import deque
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from functools import cached_property, partial
 from socket import getfqdn
+from types import MappingProxyType
 
 import msgspec
 from attrs import Factory, define, field, validators
@@ -76,12 +77,19 @@ _ENFORCED_CONFIG = {
 }
 """Enforced kafka configuration closely linked to our implementation"""
 
-REJECTED_CONFIG = {
-    "session.timeout.ms": "set group.consumer.session.timeout.ms on the broker (KIP-848)",
-    "heartbeat.interval.ms": "set group.consumer.heartbeat.interval.ms on the broker (KIP-848)",
-    "partition.assignment.strategy": "use group.remote.assignor instead (KIP-848)",
-    "group.protocol.type": "not applicable to the consumer group protocol (KIP-848)",
-} | {key: f'enforced as "{value}"' for key, value in _ENFORCED_CONFIG.items()}
+_CALLBACK_KEYS = ("logger", "error_cb", "stats_cb", "throttle_cb", "oauth_cb", "on_commit")
+"""Callback properties, which a yaml configuration can and should not provide"""
+
+REJECTED_CONFIG = (
+    {
+        "session.timeout.ms": "set group.consumer.session.timeout.ms on the broker (KIP-848)",
+        "heartbeat.interval.ms": "set group.consumer.heartbeat.interval.ms on the broker (KIP-848)",
+        "partition.assignment.strategy": "use group.remote.assignor instead (KIP-848)",
+        "group.protocol.type": "not applicable to the consumer group protocol (KIP-848)",
+    }
+    | {key: f'enforced as "{value}"' for key, value in _ENFORCED_CONFIG.items()}
+    | {key: "callbacks cannot be configured" for key in _CALLBACK_KEYS}
+)
 """Keys not allowed to be set & corresponding hint"""
 
 _DRAIN_TIMEOUT_HEADROOM_S = 10.0
@@ -105,14 +113,14 @@ Partition: typing.TypeAlias = int
 Offset: typing.TypeAlias = int
 
 
-def _validate_supported_options(_, attribute, kafka_config: dict[str, str]) -> None:
+def _validate_supported_options(_, attribute, kafka_config: Mapping[str, str]) -> None:
     rejected = kafka_config.keys() & REJECTED_CONFIG.keys()
     if rejected:
         reasons = "; ".join(f"{key}: {REJECTED_CONFIG[key]}" for key in sorted(rejected))
         raise ValueError(f"{attribute.name} contains unsupported entries: {reasons}")
 
 
-def _max_drain_timeout_s(kafka_config: dict[str, str]) -> float:
+def _max_drain_timeout_s(kafka_config: Mapping[str, str]) -> float:
     """The longest drain that cannot outlive the rebalance timeout granted by the broker"""
     poll_ms = kafka_config.get("max.poll.interval.ms", DEFAULT_CONFIG["max.poll.interval.ms"])
     return int(poll_ms) / 1000 - _DRAIN_TIMEOUT_HEADROOM_S
@@ -348,16 +356,17 @@ class ConfluentKafkaInput(Input):
         topic: str = field(validator=validators.instance_of(str))
         """The topic from which new log messages will be fetched"""
 
-        kafka_config: dict[str, str] = field(
+        kafka_config: MappingProxyType[str, str] = field(
             validator=(
-                validators.instance_of(dict),
                 validators.deep_mapping(
+                    mapping_validator=validators.instance_of(MappingProxyType),
                     key_validator=validators.instance_of(str),
                     value_validator=validators.instance_of(str),
                 ),
                 partial(keys_in_validator, expected_keys=["bootstrap.servers", "group.id"]),
                 _validate_supported_options,
             ),
+            converter=MappingProxyType,
         )
         """ Kafka configuration for the kafka client.
         At minimum the following keys must be set:
@@ -434,6 +443,14 @@ class ConfluentKafkaInput(Input):
         "_partitions",
         "_shutting_down",
     ]
+
+    _consumer: AIOConsumer
+    _executor: ThreadPoolExecutor
+
+    def __init__(self, name: str, configuration: "ConfluentKafkaInput.Config"):
+        super().__init__(name, configuration)
+        self._consumer = None  # type: ignore[assignment]
+        self._executor = None  # type: ignore[assignment]
 
     @cached_property
     def config(self) -> Config:
@@ -841,8 +858,9 @@ class ConfluentKafkaInput(Input):
             self._shutting_down = True
             await self._consumer.unsubscribe()
             await self._consumer.close()
-            self._consumer = None  # type: ignore
+            self._consumer = None  # type: ignore[assignment]
         if self._executor is not None:
             self._executor.shutdown()
+            self._executor = None  # type: ignore[assignment]
 
         await super().shut_down()

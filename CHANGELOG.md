@@ -2,8 +2,14 @@
 ### Breaking
 * pre_detector: no longer silently skip missing mapping files in `ip_alerter` on initialization, but raise exception instead
 * pre_detector: less validation when parsing addresses in `ip_alerter` due to changed parsing method
+* ng: `confluentkafka_output` retries until delivered by default; set `message.timeout.ms` to limit the delivery time
+* ng: remove `flush_timeout` and `send_timeout` from `confluentkafka_output`
+* ng: enable idempotence in `confluentkafka_output` by default, which requires `acks` to be `all`
+* ng: accept only string values in `kafka_config` of `confluentkafka_output`
+* ng: reject callbacks and settings controlled by logprep in `kafka_config` of `confluentkafka_*`
 
 ### Features
+* ng: add `enable_idempotence` and `use_event_id_as_key` to `confluentkafka_output`
 
 ### Improvements
 * ci: fix flaky kafka broker test
@@ -21,6 +27,9 @@
 * benchmark: add `--processor-benchmark` flag to pytest
 * test: improve `selective_extractor` test cases
 * util: `extra_events` from any processor now get a deterministic ID if event_id is enabled
+* ng: produce each batch at once on a dedicated thread in `confluentkafka_output`
+* ng: add `send_time_per_batch` and `number_of_serialization_errors` metrics to `confluentkafka_output`
+* ng: default `client.id` of `confluentkafka_output` to `POD_NAME`, else the host's FQDN
 
 ### Bugfix
 * pre_detector: both matching of compressed and uncompressed IPv6 IPs in `ip_alerter` does now work
@@ -32,6 +41,8 @@
 * ng: errors of a timer-triggered flush now fail the batching worker instead of being logged and ignored
 * ng: exit with an error code instead of 0 when the pipeline fails at runtime
 * ng: cancelling the pipeline no longer leaves worker and flush timer tasks running
+* ng: stop the pipeline on fatal output errors
+* ng: fix inverted validation error message for `batch_size` and `queue_size` of workers
 
 ## 23.0.0
 ### Breaking
