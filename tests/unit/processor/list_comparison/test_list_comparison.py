@@ -2,12 +2,14 @@
 import json
 import re
 import time
+from copy import deepcopy
 from pathlib import Path
 from unittest import mock
 
 import pytest
 import responses
 
+from logprep.abc.processor import Processor
 from logprep.factory_error import InvalidResourcesError
 from logprep.processor.base.exceptions import (
     ProcessingWarning,
@@ -20,7 +22,14 @@ from logprep.util.getter import (
     refresh_getters,
 )
 from tests.unit.processor.base import BaseProcessorTestCase
-from tests.utils import mock_env
+from tests.utils import (
+    Endpoint,
+    File,
+    ProcessorFailureTestCase,
+    ProcessorTestCase,
+    Response,
+    mock_env,
+)
 
 NOT_SET = object()
 """A sentinel object to indicate that a value has not been provided."""
@@ -43,23 +52,11 @@ def _warning_str(warning) -> str:
     return f"{type(warning).__name__}: {warning}"
 
 
-test_cases = [  # rule, event, expected
-    pytest.param(
-        {
-            "filter": "user",
-            "list_comparison": {
-                "source_fields": ["user"],
-                "target_field": "user_results",
-                "list_file_paths": ["../lists/user_list.txt"],
-                "list_search_base_path": LOCAL_BASE_PATH,
-            },
-        },
-        {"user": "Franz"},
-        {"user": "Franz", "user_results": {"in_list": ["user_list.txt"]}},
+# Keep the rule's original relative path traversal when provisioning local lists.
+example_test_cases: list[ProcessorTestCase] = [
+    ProcessorTestCase(
         id="single value is found in the list",
-    ),
-    pytest.param(
-        {
+        rule={
             "filter": "user",
             "list_comparison": {
                 "source_fields": ["user"],
@@ -68,12 +65,18 @@ test_cases = [  # rule, event, expected
                 "list_search_base_path": LOCAL_BASE_PATH,
             },
         },
-        {"user": "Charlotte"},
-        {"user": "Charlotte", "user_results": {"not_in_list": ["user_list.txt"]}},
+        event={"user": "Franz"},
+        expected={"user": "Franz", "user_results": {"in_list": ["user_list.txt"]}},
+        context=[
+            File(
+                path=f"{LOCAL_BASE_PATH}/../lists/user_list.txt",
+                source_path="tests/testdata/unit/list_comparison/lists/user_list.txt",
+            ),
+        ],
+    ),
+    ProcessorTestCase(
         id="single value is not found in the list",
-    ),
-    pytest.param(
-        {
+        rule={
             "filter": "user",
             "list_comparison": {
                 "source_fields": ["user"],
@@ -82,29 +85,18 @@ test_cases = [  # rule, event, expected
                 "list_search_base_path": LOCAL_BASE_PATH,
             },
         },
-        {"user": "# This is a doc string for testing"},
-        {
-            "user": "# This is a doc string for testing",
-            "user_results": {"not_in_list": ["user_list.txt"]},
-        },
-        id="comment lines in the list are ignored",
+        event={"user": "Charlotte"},
+        expected={"user": "Charlotte", "user_results": {"not_in_list": ["user_list.txt"]}},
+        context=[
+            File(
+                path=f"{LOCAL_BASE_PATH}/../lists/user_list.txt",
+                source_path="tests/testdata/unit/list_comparison/lists/user_list.txt",
+            ),
+        ],
     ),
-    pytest.param(
-        {
-            "filter": "users",
-            "list_comparison": {
-                "source_fields": ["users"],
-                "target_field": "user_results",
-                "list_file_paths": ["../lists/user_list.txt"],
-                "list_search_base_path": LOCAL_BASE_PATH,
-            },
-        },
-        {"users": ["Charlotte", "Franz"]},
-        {"users": ["Charlotte", "Franz"], "user_results": {"in_list": ["user_list.txt"]}},
+    ProcessorTestCase(
         id="one value of a list source is found in the list",
-    ),
-    pytest.param(
-        {
+        rule={
             "filter": "users",
             "list_comparison": {
                 "source_fields": ["users"],
@@ -113,26 +105,18 @@ test_cases = [  # rule, event, expected
                 "list_search_base_path": LOCAL_BASE_PATH,
             },
         },
-        {"users": ["Charlotte", "Omega"]},
-        {"users": ["Charlotte", "Omega"], "user_results": {"not_in_list": ["user_list.txt"]}},
-        id="no value of a list source is found in the list",
+        event={"users": ["Charlotte", "Franz"]},
+        expected={"users": ["Charlotte", "Franz"], "user_results": {"in_list": ["user_list.txt"]}},
+        context=[
+            File(
+                path=f"{LOCAL_BASE_PATH}/../lists/user_list.txt",
+                source_path="tests/testdata/unit/list_comparison/lists/user_list.txt",
+            ),
+        ],
     ),
-    pytest.param(
-        {
-            "filter": "system",
-            "list_comparison": {
-                "source_fields": ["system"],
-                "target_field": "results",
-                "list_file_paths": ["../lists/user_list.txt", "../lists/system_list.txt"],
-                "list_search_base_path": LOCAL_BASE_PATH,
-            },
-        },
-        {"system": "Alpha"},
-        {"system": "Alpha", "results": {"in_list": ["system_list.txt"]}},
+    ProcessorTestCase(
         id="value is found in one of two lists",
-    ),
-    pytest.param(
-        {
+        rule={
             "filter": "system",
             "list_comparison": {
                 "source_fields": ["system"],
@@ -141,12 +125,22 @@ test_cases = [  # rule, event, expected
                 "list_search_base_path": LOCAL_BASE_PATH,
             },
         },
-        {"system": "Franz"},
-        {"system": "Franz", "results": {"in_list": ["user_list.txt", "system_list.txt"]}},
+        event={"system": "Alpha"},
+        expected={"system": "Alpha", "results": {"in_list": ["system_list.txt"]}},
+        context=[
+            File(
+                path=f"{LOCAL_BASE_PATH}/../lists/user_list.txt",
+                source_path="tests/testdata/unit/list_comparison/lists/user_list.txt",
+            ),
+            File(
+                path=f"{LOCAL_BASE_PATH}/../lists/system_list.txt",
+                source_path="tests/testdata/unit/list_comparison/lists/system_list.txt",
+            ),
+        ],
+    ),
+    ProcessorTestCase(
         id="value is found in both of two lists",
-    ),
-    pytest.param(
-        {
+        rule={
             "filter": "system",
             "list_comparison": {
                 "source_fields": ["system"],
@@ -155,71 +149,22 @@ test_cases = [  # rule, event, expected
                 "list_search_base_path": LOCAL_BASE_PATH,
             },
         },
-        {"system": "Gamma"},
-        {"system": "Gamma", "results": {"not_in_list": ["user_list.txt", "system_list.txt"]}},
-        id="value is found in neither of two lists",
+        event={"system": "Franz"},
+        expected={"system": "Franz", "results": {"in_list": ["user_list.txt", "system_list.txt"]}},
+        context=[
+            File(
+                path=f"{LOCAL_BASE_PATH}/../lists/user_list.txt",
+                source_path="tests/testdata/unit/list_comparison/lists/user_list.txt",
+            ),
+            File(
+                path=f"{LOCAL_BASE_PATH}/../lists/system_list.txt",
+                source_path="tests/testdata/unit/list_comparison/lists/system_list.txt",
+            ),
+        ],
     ),
-    pytest.param(
-        {
-            "filter": "channel",
-            "list_comparison": {
-                "source_fields": ["channel.type"],
-                "target_field": "channel_results",
-                "list_file_paths": ["../lists/user_list.txt", "../lists/system_list.txt"],
-                "list_search_base_path": LOCAL_BASE_PATH,
-            },
-        },
-        {"channel": {"type": "fast"}},
-        {
-            "channel": {"type": "fast"},
-            "channel_results": {"not_in_list": ["user_list.txt", "system_list.txt"]},
-        },
-        id="dotted source subfield is resolved",
-    ),
-    pytest.param(
-        {
-            "filter": "user",
-            "list_comparison": {
-                "source_fields": ["user"],
-                "target_field": "dotted.user_results",
-                "list_file_paths": ["../lists/user_list.txt"],
-                "list_search_base_path": LOCAL_BASE_PATH,
-            },
-        },
-        {"user": "Franz"},
-        {"user": "Franz", "dotted": {"user_results": {"in_list": ["user_list.txt"]}}},
+    ProcessorTestCase(
         id="dotted target field is created",
-    ),
-    pytest.param(
-        {
-            "filter": "user",
-            "list_comparison": {
-                "source_fields": ["user"],
-                "target_field": "deeply.nested.user_results",
-                "list_file_paths": ["../lists/user_list.txt"],
-                "list_search_base_path": LOCAL_BASE_PATH,
-            },
-        },
-        {"user": "Franz"},
-        {"user": "Franz", "deeply": {"nested": {"user_results": {"in_list": ["user_list.txt"]}}}},
-        id="deeply dotted target field is created",
-    ),
-    pytest.param(
-        {
-            "filter": "user",
-            "list_comparison": {
-                "source_fields": ["user"],
-                "target_field": "user_results",
-                "list_file_paths": ["../lists/empty_list.txt"],
-                "list_search_base_path": LOCAL_BASE_PATH,
-            },
-        },
-        {"user": "Franz"},
-        {"user": "Franz", "user_results": {"not_in_list": ["empty_list.txt"]}},
-        id="empty list yields not_in_list",
-    ),
-    pytest.param(
-        {
+        rule={
             "filter": "user",
             "list_comparison": {
                 "source_fields": ["user"],
@@ -228,35 +173,18 @@ test_cases = [  # rule, event, expected
                 "list_search_base_path": LOCAL_BASE_PATH,
             },
         },
-        {"user": "Franz", "dotted": {"user_results": {"in_list": ["already_present"]}}},
-        {
-            "user": "Franz",
-            "dotted": {"user_results": {"in_list": ["already_present", "user_list.txt"]}},
-        },
-        id="existing in_list target field is extended",
+        event={"user": "Franz"},
+        expected={"user": "Franz", "dotted": {"user_results": {"in_list": ["user_list.txt"]}}},
+        context=[
+            File(
+                path=f"{LOCAL_BASE_PATH}/../lists/user_list.txt",
+                source_path="tests/testdata/unit/list_comparison/lists/user_list.txt",
+            ),
+        ],
     ),
-    pytest.param(
-        {
-            "filter": "user",
-            "list_comparison": {
-                "source_fields": ["user"],
-                "target_field": "dotted.user_results",
-                "list_file_paths": ["../lists/user_list.txt"],
-                "list_search_base_path": LOCAL_BASE_PATH,
-            },
-        },
-        {"user": "Franz", "dotted": {"preexistent_output_field": {"in_list": ["already_present"]}}},
-        {
-            "user": "Franz",
-            "dotted": {
-                "preexistent_output_field": {"in_list": ["already_present"]},
-                "user_results": {"in_list": ["user_list.txt"]},
-            },
-        },
-        id="sibling target subfield is preserved",
-    ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        id="source field is deleted when configured",
+        rule={
             "filter": "user",
             "list_comparison": {
                 "source_fields": ["user"],
@@ -266,43 +194,18 @@ test_cases = [  # rule, event, expected
                 "delete_source_fields": True,
             },
         },
-        {"user": "Franz"},
-        {"user_results": {"in_list": ["user_list.txt"]}},
-        id="source field is deleted when configured",
+        event={"user": "Franz"},
+        expected={"user_results": {"in_list": ["user_list.txt"]}},
+        context=[
+            File(
+                path=f"{LOCAL_BASE_PATH}/../lists/user_list.txt",
+                source_path="tests/testdata/unit/list_comparison/lists/user_list.txt",
+            ),
+        ],
     ),
-    pytest.param(
-        {
-            "filter": "users",
-            "list_comparison": {
-                "source_fields": ["users"],
-                "target_field": "user_results",
-                "list_file_paths": ["../lists/system_list.txt", "../lists/user_list.txt"],
-                "list_search_base_path": LOCAL_BASE_PATH,
-            },
-        },
-        {"users": ["Franz", "Alpha"]},
-        {
-            "users": ["Franz", "Alpha"],
-            "user_results": {"in_list": ["system_list.txt", "user_list.txt"]},
-        },
-        id="matching list is reported once even with multiple matching values",
-    ),
-    pytest.param(
-        {
-            "filter": "user",
-            "list_comparison": {
-                "source_fields": ["user"],
-                "target_field": "user_results",
-                "list_paths": {"KNOWN_USERS": "../lists/user_list.txt"},
-                "list_search_base_path": LOCAL_BASE_PATH,
-            },
-        },
-        {"user": "Franz"},
-        {"user": "Franz", "user_results": {"in_list": ["KNOWN_USERS"]}},
+    ProcessorTestCase(
         id="list_paths mapping reports the configured name on match",
-    ),
-    pytest.param(
-        {
+        rule={
             "filter": "user",
             "list_comparison": {
                 "source_fields": ["user"],
@@ -311,12 +214,18 @@ test_cases = [  # rule, event, expected
                 "list_search_base_path": LOCAL_BASE_PATH,
             },
         },
-        {"user": "Charlotte"},
-        {"user": "Charlotte", "user_results": {"not_in_list": ["KNOWN_USERS"]}},
-        id="list_paths mapping reports the configured name on no match",
+        event={"user": "Franz"},
+        expected={"user": "Franz", "user_results": {"in_list": ["KNOWN_USERS"]}},
+        context=[
+            File(
+                path=f"{LOCAL_BASE_PATH}/../lists/user_list.txt",
+                source_path="tests/testdata/unit/list_comparison/lists/user_list.txt",
+            ),
+        ],
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        id="http list, value found",
+        rule={
             "filter": "user",
             "list_comparison": {
                 "source_fields": ["user"],
@@ -325,26 +234,18 @@ test_cases = [  # rule, event, expected
                 "list_search_base_path": "https://api.example/lists/${LOGPREP_LIST}",
             },
         },
-        {"user": "Franz"},
-        {"user": "Franz", "user_results": {"in_list": ["users/blocked"]}},
-        id="http list, value found",
+        event={"user": "Franz"},
+        expected={"user": "Franz", "user_results": {"in_list": ["users/blocked"]}},
+        context=[
+            Endpoint(
+                url="https://api.example/lists/users/blocked",
+                body="# a comment\nFranz\nAlpha\nBeta\n",
+            ),
+        ],
     ),
-    pytest.param(
-        {
-            "filter": "user",
-            "list_comparison": {
-                "source_fields": ["user"],
-                "target_field": "user_results",
-                "list_paths": {"BLOCKED_USERS": "users/blocked"},
-                "list_search_base_path": "https://api.example/lists/${LOGPREP_LIST}",
-            },
-        },
-        {"user": "Charlotte"},
-        {"user": "Charlotte", "user_results": {"not_in_list": ["BLOCKED_USERS"]}},
-        id="http list_paths mapping, value not found",
-    ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        id="dynamic http list resolved from event field",
+        rule={
             "filter": "user",
             "list_comparison": {
                 "source_fields": ["user"],
@@ -353,30 +254,22 @@ test_cases = [  # rule, event, expected
                 "list_search_base_path": "https://api.example/lists/${tenant}/${LOGPREP_LIST}",
             },
         },
-        {"tenant": "acme", "user": "Franz"},
-        {"tenant": "acme", "user": "Franz", "user_results": {"in_list": ["BLOCKED_USERS"]}},
-        id="dynamic http list resolved from event field",
-    ),
-    pytest.param(
-        {
-            "filter": "user",
-            "list_comparison": {
-                "source_fields": ["user"],
-                "target_field": "user_results",
-                "list_file_paths": ["${tenant}/blocked"],
-                "list_search_base_path": "https://api.example/lists/${LOGPREP_LIST}",
-            },
-        },
-        {"tenant": "acme", "user": "Franz"},
-        {
+        event={"tenant": "acme", "user": "Franz"},
+        expected={
             "tenant": "acme",
             "user": "Franz",
-            "user_results": {"in_list": ["${tenant}/blocked"]},
+            "user_results": {"in_list": ["BLOCKED_USERS"]},
         },
-        id="dynamic variable in list_file_paths resolved from event field",
+        context=[
+            Endpoint(
+                url="https://api.example/lists/acme/blocked",
+                body="# a comment\nFranz\nAlpha\nBeta\n",
+            ),
+        ],
     ),
-    pytest.param(
-        {
+    ProcessorTestCase(
+        id="dynamic variable in list_paths resolved from event field",
+        rule={
             "filter": "user",
             "list_comparison": {
                 "source_fields": ["user"],
@@ -385,74 +278,170 @@ test_cases = [  # rule, event, expected
                 "list_search_base_path": "https://api.example/lists/${LOGPREP_LIST}",
             },
         },
-        {"tenant": "acme", "user": "Charlotte"},
-        {
+        event={"tenant": "acme", "user": "Charlotte"},
+        expected={
             "tenant": "acme",
             "user": "Charlotte",
             "user_results": {"not_in_list": ["BLOCKED_USERS"]},
         },
-        id="dynamic variable in list_paths resolved from event field",
-    ),
-    pytest.param(
-        {
-            "filter": "user",
-            "list_comparison": {
-                "source_fields": ["user"],
-                "target_field": "user_results",
-                "list_file_paths": ["blocked"],
-                "list_search_base_path": "https://api.example/lists/${tenant.id}/${LOGPREP_LIST}",
-            },
-        },
-        {"tenant": {"id": "acme"}, "user": "Franz"},
-        {
-            "tenant": {"id": "acme"},
-            "user": "Franz",
-            "user_results": {"in_list": ["blocked"]},
-        },
-        id="dotted event field in list_search_base_path",
-    ),
-    pytest.param(
-        {
-            "filter": "user",
-            "list_comparison": {
-                "source_fields": ["user"],
-                "target_field": "user_results",
-                "list_file_paths": ["${tenant.id}/blocked"],
-                "list_search_base_path": "https://api.example/lists/${LOGPREP_LIST}",
-            },
-        },
-        {"tenant": {"id": "acme"}, "user": "Franz"},
-        {
-            "tenant": {"id": "acme"},
-            "user": "Franz",
-            "user_results": {"in_list": ["${tenant.id}/blocked"]},
-        },
-        id="dotted event field in list_file_paths",
-    ),
-    pytest.param(
-        {
-            "filter": "user",
-            "list_comparison": {
-                "source_fields": ["user"],
-                "target_field": "user_results",
-                "list_paths": {"BLOCKED_USERS": "tenants/${tenant.id}/users/blocked"},
-                "list_search_base_path": "https://lists.example/api/${LOGPREP_LIST}",
-            },
-        },
-        {"tenant": {"id": "acme"}, "user": "Charlotte"},
-        {
-            "tenant": {"id": "acme"},
-            "user": "Charlotte",
-            "user_results": {"not_in_list": ["BLOCKED_USERS"]},
-        },
-        id="dynamic list path keeps the HTTP origin fixed",
+        context=[
+            Endpoint(
+                url="https://api.example/lists/acme/blocked",
+                body="# a comment\nFranz\nAlpha\nBeta\n",
+            ),
+        ],
     ),
 ]
 
 
-failure_test_cases = [  # rule, event, expected, error_message
-    pytest.param(
-        {
+test_cases: list[ProcessorTestCase] = [
+    *example_test_cases,
+    ProcessorTestCase(
+        id="comment lines in the list are ignored",
+        rule={
+            "filter": "user",
+            "list_comparison": {
+                "source_fields": ["user"],
+                "target_field": "user_results",
+                "list_file_paths": ["../lists/user_list.txt"],
+                "list_search_base_path": LOCAL_BASE_PATH,
+            },
+        },
+        event={"user": "# This is a doc string for testing"},
+        expected={
+            "user": "# This is a doc string for testing",
+            "user_results": {"not_in_list": ["user_list.txt"]},
+        },
+        context=[
+            File(
+                path=f"{LOCAL_BASE_PATH}/../lists/user_list.txt",
+                source_path="tests/testdata/unit/list_comparison/lists/user_list.txt",
+            ),
+        ],
+    ),
+    ProcessorTestCase(
+        id="no value of a list source is found in the list",
+        rule={
+            "filter": "users",
+            "list_comparison": {
+                "source_fields": ["users"],
+                "target_field": "user_results",
+                "list_file_paths": ["../lists/user_list.txt"],
+                "list_search_base_path": LOCAL_BASE_PATH,
+            },
+        },
+        event={"users": ["Charlotte", "Omega"]},
+        expected={
+            "users": ["Charlotte", "Omega"],
+            "user_results": {"not_in_list": ["user_list.txt"]},
+        },
+        context=[
+            File(
+                path=f"{LOCAL_BASE_PATH}/../lists/user_list.txt",
+                source_path="tests/testdata/unit/list_comparison/lists/user_list.txt",
+            ),
+        ],
+    ),
+    ProcessorTestCase(
+        id="value is found in neither of two lists",
+        rule={
+            "filter": "system",
+            "list_comparison": {
+                "source_fields": ["system"],
+                "target_field": "results",
+                "list_file_paths": ["../lists/user_list.txt", "../lists/system_list.txt"],
+                "list_search_base_path": LOCAL_BASE_PATH,
+            },
+        },
+        event={"system": "Gamma"},
+        expected={
+            "system": "Gamma",
+            "results": {"not_in_list": ["user_list.txt", "system_list.txt"]},
+        },
+        context=[
+            File(
+                path=f"{LOCAL_BASE_PATH}/../lists/user_list.txt",
+                source_path="tests/testdata/unit/list_comparison/lists/user_list.txt",
+            ),
+            File(
+                path=f"{LOCAL_BASE_PATH}/../lists/system_list.txt",
+                source_path="tests/testdata/unit/list_comparison/lists/system_list.txt",
+            ),
+        ],
+    ),
+    ProcessorTestCase(
+        id="dotted source subfield is resolved",
+        rule={
+            "filter": "channel",
+            "list_comparison": {
+                "source_fields": ["channel.type"],
+                "target_field": "channel_results",
+                "list_file_paths": ["../lists/user_list.txt", "../lists/system_list.txt"],
+                "list_search_base_path": LOCAL_BASE_PATH,
+            },
+        },
+        event={"channel": {"type": "fast"}},
+        expected={
+            "channel": {"type": "fast"},
+            "channel_results": {"not_in_list": ["user_list.txt", "system_list.txt"]},
+        },
+        context=[
+            File(
+                path=f"{LOCAL_BASE_PATH}/../lists/user_list.txt",
+                source_path="tests/testdata/unit/list_comparison/lists/user_list.txt",
+            ),
+            File(
+                path=f"{LOCAL_BASE_PATH}/../lists/system_list.txt",
+                source_path="tests/testdata/unit/list_comparison/lists/system_list.txt",
+            ),
+        ],
+    ),
+    ProcessorTestCase(
+        id="deeply dotted target field is created",
+        rule={
+            "filter": "user",
+            "list_comparison": {
+                "source_fields": ["user"],
+                "target_field": "deeply.nested.user_results",
+                "list_file_paths": ["../lists/user_list.txt"],
+                "list_search_base_path": LOCAL_BASE_PATH,
+            },
+        },
+        event={"user": "Franz"},
+        expected={
+            "user": "Franz",
+            "deeply": {"nested": {"user_results": {"in_list": ["user_list.txt"]}}},
+        },
+        context=[
+            File(
+                path=f"{LOCAL_BASE_PATH}/../lists/user_list.txt",
+                source_path="tests/testdata/unit/list_comparison/lists/user_list.txt",
+            ),
+        ],
+    ),
+    ProcessorTestCase(
+        id="empty list yields not_in_list",
+        rule={
+            "filter": "user",
+            "list_comparison": {
+                "source_fields": ["user"],
+                "target_field": "user_results",
+                "list_file_paths": ["../lists/empty_list.txt"],
+                "list_search_base_path": LOCAL_BASE_PATH,
+            },
+        },
+        event={"user": "Franz"},
+        expected={"user": "Franz", "user_results": {"not_in_list": ["empty_list.txt"]}},
+        context=[
+            File(
+                path=f"{LOCAL_BASE_PATH}/../lists/empty_list.txt",
+                source_path="tests/testdata/unit/list_comparison/lists/empty_list.txt",
+            ),
+        ],
+    ),
+    ProcessorTestCase(
+        id="existing in_list target field is extended",
+        rule={
             "filter": "user",
             "list_comparison": {
                 "source_fields": ["user"],
@@ -461,18 +450,243 @@ failure_test_cases = [  # rule, event, expected, error_message
                 "list_search_base_path": LOCAL_BASE_PATH,
             },
         },
-        {"dot_channel": "test", "user": "Franz", "dotted": "dotted_Franz"},
-        {
+        event={"user": "Franz", "dotted": {"user_results": {"in_list": ["already_present"]}}},
+        expected={
+            "user": "Franz",
+            "dotted": {"user_results": {"in_list": ["already_present", "user_list.txt"]}},
+        },
+        context=[
+            File(
+                path=f"{LOCAL_BASE_PATH}/../lists/user_list.txt",
+                source_path="tests/testdata/unit/list_comparison/lists/user_list.txt",
+            ),
+        ],
+    ),
+    ProcessorTestCase(
+        id="sibling target subfield is preserved",
+        rule={
+            "filter": "user",
+            "list_comparison": {
+                "source_fields": ["user"],
+                "target_field": "dotted.user_results",
+                "list_file_paths": ["../lists/user_list.txt"],
+                "list_search_base_path": LOCAL_BASE_PATH,
+            },
+        },
+        event={
+            "user": "Franz",
+            "dotted": {"preexistent_output_field": {"in_list": ["already_present"]}},
+        },
+        expected={
+            "user": "Franz",
+            "dotted": {
+                "preexistent_output_field": {"in_list": ["already_present"]},
+                "user_results": {"in_list": ["user_list.txt"]},
+            },
+        },
+        context=[
+            File(
+                path=f"{LOCAL_BASE_PATH}/../lists/user_list.txt",
+                source_path="tests/testdata/unit/list_comparison/lists/user_list.txt",
+            ),
+        ],
+    ),
+    ProcessorTestCase(
+        id="matching list is reported once even with multiple matching values",
+        rule={
+            "filter": "users",
+            "list_comparison": {
+                "source_fields": ["users"],
+                "target_field": "user_results",
+                "list_file_paths": ["../lists/system_list.txt", "../lists/user_list.txt"],
+                "list_search_base_path": LOCAL_BASE_PATH,
+            },
+        },
+        event={"users": ["Franz", "Alpha"]},
+        expected={
+            "users": ["Franz", "Alpha"],
+            "user_results": {"in_list": ["system_list.txt", "user_list.txt"]},
+        },
+        context=[
+            File(
+                path=f"{LOCAL_BASE_PATH}/../lists/system_list.txt",
+                source_path="tests/testdata/unit/list_comparison/lists/system_list.txt",
+            ),
+            File(
+                path=f"{LOCAL_BASE_PATH}/../lists/user_list.txt",
+                source_path="tests/testdata/unit/list_comparison/lists/user_list.txt",
+            ),
+        ],
+    ),
+    ProcessorTestCase(
+        id="list_paths mapping reports the configured name on no match",
+        rule={
+            "filter": "user",
+            "list_comparison": {
+                "source_fields": ["user"],
+                "target_field": "user_results",
+                "list_paths": {"KNOWN_USERS": "../lists/user_list.txt"},
+                "list_search_base_path": LOCAL_BASE_PATH,
+            },
+        },
+        event={"user": "Charlotte"},
+        expected={"user": "Charlotte", "user_results": {"not_in_list": ["KNOWN_USERS"]}},
+        context=[
+            File(
+                path=f"{LOCAL_BASE_PATH}/../lists/user_list.txt",
+                source_path="tests/testdata/unit/list_comparison/lists/user_list.txt",
+            ),
+        ],
+    ),
+    ProcessorTestCase(
+        id="http list_paths mapping, value not found",
+        rule={
+            "filter": "user",
+            "list_comparison": {
+                "source_fields": ["user"],
+                "target_field": "user_results",
+                "list_paths": {"BLOCKED_USERS": "users/blocked"},
+                "list_search_base_path": "https://api.example/lists/${LOGPREP_LIST}",
+            },
+        },
+        event={"user": "Charlotte"},
+        expected={"user": "Charlotte", "user_results": {"not_in_list": ["BLOCKED_USERS"]}},
+        context=[
+            Endpoint(
+                url="https://api.example/lists/users/blocked",
+                body="# a comment\nFranz\nAlpha\nBeta\n",
+            ),
+        ],
+    ),
+    ProcessorTestCase(
+        id="dynamic variable in list_file_paths resolved from event field",
+        rule={
+            "filter": "user",
+            "list_comparison": {
+                "source_fields": ["user"],
+                "target_field": "user_results",
+                "list_file_paths": ["${tenant}/blocked"],
+                "list_search_base_path": "https://api.example/lists/${LOGPREP_LIST}",
+            },
+        },
+        event={"tenant": "acme", "user": "Franz"},
+        expected={
+            "tenant": "acme",
+            "user": "Franz",
+            "user_results": {"in_list": ["${tenant}/blocked"]},
+        },
+        context=[
+            Endpoint(
+                url="https://api.example/lists/acme/blocked",
+                body="# a comment\nFranz\nAlpha\nBeta\n",
+            ),
+        ],
+    ),
+    ProcessorTestCase(
+        id="dotted event field in list_search_base_path",
+        rule={
+            "filter": "user",
+            "list_comparison": {
+                "source_fields": ["user"],
+                "target_field": "user_results",
+                "list_file_paths": ["blocked"],
+                "list_search_base_path": "https://api.example/lists/${tenant.id}/${LOGPREP_LIST}",
+            },
+        },
+        event={"tenant": {"id": "acme"}, "user": "Franz"},
+        expected={
+            "tenant": {"id": "acme"},
+            "user": "Franz",
+            "user_results": {"in_list": ["blocked"]},
+        },
+        context=[
+            Endpoint(
+                url="https://api.example/lists/acme/blocked",
+                body="# a comment\nFranz\nAlpha\nBeta\n",
+            ),
+        ],
+    ),
+    ProcessorTestCase(
+        id="dotted event field in list_file_paths",
+        rule={
+            "filter": "user",
+            "list_comparison": {
+                "source_fields": ["user"],
+                "target_field": "user_results",
+                "list_file_paths": ["${tenant.id}/blocked"],
+                "list_search_base_path": "https://api.example/lists/${LOGPREP_LIST}",
+            },
+        },
+        event={"tenant": {"id": "acme"}, "user": "Franz"},
+        expected={
+            "tenant": {"id": "acme"},
+            "user": "Franz",
+            "user_results": {"in_list": ["${tenant.id}/blocked"]},
+        },
+        context=[
+            Endpoint(
+                url="https://api.example/lists/acme/blocked",
+                body="# a comment\nFranz\nAlpha\nBeta\n",
+            ),
+        ],
+    ),
+    ProcessorTestCase(
+        id="dynamic list path keeps the HTTP origin fixed",
+        rule={
+            "filter": "user",
+            "list_comparison": {
+                "source_fields": ["user"],
+                "target_field": "user_results",
+                "list_paths": {"BLOCKED_USERS": "tenants/${tenant.id}/users/blocked"},
+                "list_search_base_path": "https://lists.example/api/${LOGPREP_LIST}",
+            },
+        },
+        event={"tenant": {"id": "acme"}, "user": "Charlotte"},
+        expected={
+            "tenant": {"id": "acme"},
+            "user": "Charlotte",
+            "user_results": {"not_in_list": ["BLOCKED_USERS"]},
+        },
+        context=[
+            Endpoint(
+                url="https://lists.example/api/tenants/acme/users/blocked",
+                body="# a comment\nFranz\nAlpha\nBeta\n",
+            ),
+        ],
+    ),
+]
+
+
+failure_test_cases: list[ProcessorFailureTestCase] = [
+    ProcessorFailureTestCase(
+        id="target parent field exists as string and cannot be extended",
+        rule={
+            "filter": "user",
+            "list_comparison": {
+                "source_fields": ["user"],
+                "target_field": "dotted.user_results",
+                "list_file_paths": ["../lists/user_list.txt"],
+                "list_search_base_path": LOCAL_BASE_PATH,
+            },
+        },
+        event={"dot_channel": "test", "user": "Franz", "dotted": "dotted_Franz"},
+        expected={
             "dot_channel": "test",
             "user": "Franz",
             "dotted": "dotted_Franz",
             "tags": ["_list_comparison_failure"],
         },
-        r"FieldExistsWarning.*could not be extended: dotted.user_results",
-        id="target parent field exists as string and cannot be extended",
+        error_message=r"FieldExistsWarning.*could not be extended: dotted.user_results",
+        context=[
+            File(
+                path=f"{LOCAL_BASE_PATH}/../lists/user_list.txt",
+                source_path="tests/testdata/unit/list_comparison/lists/user_list.txt",
+            ),
+        ],
     ),
-    pytest.param(
-        {
+    ProcessorFailureTestCase(
+        id="intermediate target field has wrong type",
+        rule={
             "filter": "user",
             "list_comparison": {
                 "source_fields": ["user"],
@@ -481,18 +695,30 @@ failure_test_cases = [  # rule, event, expected, error_message
                 "list_search_base_path": LOCAL_BASE_PATH,
             },
         },
-        {"dot_channel": "test", "user": "Franz", "dotted": {"user_results": ["do_not_look_here"]}},
-        {
+        event={
+            "dot_channel": "test",
+            "user": "Franz",
+            "dotted": {"user_results": ["do_not_look_here"]},
+        },
+        expected={
             "dot_channel": "test",
             "user": "Franz",
             "dotted": {"user_results": ["do_not_look_here"]},
             "tags": ["_list_comparison_failure"],
         },
-        r"FieldExistsWarning.*could not be extended: dotted.user_results.do_not_look_here",
-        id="intermediate target field has wrong type",
+        error_message=(
+            r"FieldExistsWarning.*could not be extended: dotted.user_results.do_not_look_here"
+        ),
+        context=[
+            File(
+                path=f"{LOCAL_BASE_PATH}/../lists/user_list.txt",
+                source_path="tests/testdata/unit/list_comparison/lists/user_list.txt",
+            ),
+        ],
     ),
-    pytest.param(
-        {
+    ProcessorFailureTestCase(
+        id="overwrite target fails when target equals source",
+        rule={
             "filter": "user",
             "list_comparison": {
                 "source_fields": ["user"],
@@ -502,13 +728,19 @@ failure_test_cases = [  # rule, event, expected, error_message
                 "overwrite_target": True,
             },
         },
-        {"user": "Franz"},
-        {"user": "Franz", "tags": ["_list_comparison_failure"]},
-        r"FieldExistsWarning.*could not be extended: user",
-        id="overwrite target fails when target equals source",
+        event={"user": "Franz"},
+        expected={"user": "Franz", "tags": ["_list_comparison_failure"]},
+        error_message=r"FieldExistsWarning.*could not be extended: user",
+        context=[
+            File(
+                path=f"{LOCAL_BASE_PATH}/../lists/user_list.txt",
+                source_path="tests/testdata/unit/list_comparison/lists/user_list.txt",
+            ),
+        ],
     ),
-    pytest.param(
-        {
+    ProcessorFailureTestCase(
+        id="http list is unreachable",
+        rule={
             "filter": "user",
             "list_comparison": {
                 "source_fields": ["user"],
@@ -517,16 +749,18 @@ failure_test_cases = [  # rule, event, expected, error_message
                 "list_search_base_path": "https://api.example/lists/${LOGPREP_LIST}",
             },
         },
-        {"user": "Franz"},
-        {"user": "Franz", "tags": ["_list_comparison_failure"]},
-        r"(?si)failed.*load",
-        id="http list is unreachable",
+        event={"user": "Franz"},
+        expected={"user": "Franz", "tags": ["_list_comparison_failure"]},
+        error_message=r"(?si)failed.*load",
+        context=[
+            Endpoint(url="https://api.example/lists/users/blocked", status=500, repeat=4),
+        ],
     ),
 ]
 
 
 class TestListComparison(BaseProcessorTestCase):
-    CONFIG = {
+    CONFIG: dict = {
         "type": "list_comparison",
         "rules": ["tests/testdata/unit/list_comparison/rules"],
         "tree_config": "tests/testdata/unit/shared_data/tree_config.json",
@@ -535,6 +769,7 @@ class TestListComparison(BaseProcessorTestCase):
 
     def setup_method(self):
         super().setup_method()
+        # The inherited base-class tests still use the shared processor.
         self.object.setup()
 
     def _create_lister(self, rules: list[dict], **extra_config):
@@ -544,34 +779,46 @@ class TestListComparison(BaseProcessorTestCase):
         processor.setup()
         return processor
 
-    @pytest.mark.parametrize("rule, event, expected", test_cases)
-    def test_testcases(self, rule, event, expected):
-        with responses.RequestsMock(assert_all_requests_are_fired=False) as mocked:
-            mocked.add_callback(
-                responses.GET,
-                re.compile(r"http.*"),
-                callback=lambda _: (200, {}, "# a comment\nFranz\nAlpha\nBeta\n"),
-            )
-            processor = self._create_lister([rule])
-            processor.process(event)
-        assert event == expected
+    @pytest.mark.parametrize("case", test_cases, ids=lambda c: c.id)
+    def test_testcases(self, case: ProcessorTestCase, provision_context):
+        config = deepcopy(self.CONFIG)
+        config["rules"] = [case.rule]
+        config["tree_config"] = str(Path(config["tree_config"]).resolve())
+        provision_context(*(deepcopy(case.context) or []))
 
-    @pytest.mark.parametrize("rule, event, expected, error_message", failure_test_cases)
-    def test_testcases_failure_handling(self, rule, event, expected, error_message):
-        with responses.RequestsMock(assert_all_requests_are_fired=False) as mocked:
-            mocked.add_callback(
-                responses.GET, re.compile(r"http.*"), callback=lambda _: (500, {}, "")
-            )
-            processor = self._create_lister([rule])
-            result = processor.process(event)
+        RefreshableGetter.reset()
+        processor = self._create_test_instance(config={"custom_lister": config})
+        assert isinstance(processor, Processor)
+        processor.setup()
+
+        event = deepcopy(case.event)
+        processor.process(event)
+        assert event == case.expected
+
+    @pytest.mark.parametrize("case", failure_test_cases, ids=lambda c: c.id)
+    def test_failure_testcases(self, case: ProcessorFailureTestCase, provision_context):
+        config = deepcopy(self.CONFIG)
+        config["rules"] = [case.rule]
+        config["tree_config"] = str(Path(config["tree_config"]).resolve())
+        provision_context(*(deepcopy(case.context) or []))
+
+        RefreshableGetter.reset()
+        processor = self._create_test_instance(config={"custom_lister": config})
+        assert isinstance(processor, Processor)
+        processor.setup()
+
+        event = deepcopy(case.event)
+        result = processor.process(event)
         assert len(result.warnings) == 1
-        assert re.search(error_message, _warning_str(result.warnings[0]))
-        assert event == expected
+        assert re.search(case.error_message, _warning_str(result.warnings[0]))
+        assert event == case.expected
 
     def test_multiple_rules_write_independent_target_fields(self):
         document = {"user": "Mark", "system": "Franz"}
 
-        self.object.process(document)
+        processor = self._create_test_instance(config={"custom_lister": deepcopy(self.CONFIG)})
+        processor.setup()
+        processor.process(document)
 
         assert document["user_results"] == {"not_in_list": ["user_list.txt"]}
         assert document["user_and_system_results"] == {
@@ -581,7 +828,9 @@ class TestListComparison(BaseProcessorTestCase):
     def test_multiple_rules_all_not_in_list(self):
         document = {"user": "Mark", "system": "Gamma"}
 
-        self.object.process(document)
+        processor = self._create_test_instance(config={"custom_lister": deepcopy(self.CONFIG)})
+        processor.setup()
+        processor.process(document)
 
         assert document["user_results"] == {"not_in_list": ["user_list.txt"]}
         assert document["user_and_system_results"] == {
@@ -607,10 +856,9 @@ class TestListComparison(BaseProcessorTestCase):
         processor.process(document)
         assert document == {"user": "Franz", "user_results": {"in_list": ["user_list.txt"]}}
 
-    @responses.activate
-    def test_loads_static_http_list_with_template_base_path(self):
+    def test_loads_static_http_list_with_template_base_path(self, provision_context):
         url = "http://localhost/tests/testdata/bad_users.list?ref=bla"
-        responses.add(responses.GET, url, "Franz\nHeinz\nHans\n")
+        provision_context(Endpoint(url=url, body="Franz\nHeinz\nHans\n", content_type="text/plain"))
         processor = self._create_lister(
             [
                 {
@@ -640,14 +888,14 @@ class TestListComparison(BaseProcessorTestCase):
             pytest.param({"_": ["Franz", "Heinz", "Hans"]}, "_"),
         ],
     )
-    @responses.activate
-    def test_loads_json_list_from_http(self, json_content, content_field):
+    def test_loads_json_list_from_http(self, json_content, content_field, provision_context):
         url = "http://localhost:8080/v2/valuestore/test_4/${LOGPREP_LIST}"
-        responses.add(
-            responses.GET,
-            url.replace("${LOGPREP_LIST}", "bad_users.list"),
-            json.dumps(json_content),
-            content_type="application/json",
+        provision_context(
+            Endpoint(
+                url=url.replace("${LOGPREP_LIST}", "bad_users.list"),
+                json=json_content,
+                content_type="application/json",
+            ),
         )
         list_comparison = {
             "source_fields": ["user"],
@@ -670,14 +918,14 @@ class TestListComparison(BaseProcessorTestCase):
             ),
         ],
     )
-    @responses.activate
-    def test_loads_yaml_list_from_http(self, yaml_content, content_field):
+    def test_loads_yaml_list_from_http(self, yaml_content, content_field, provision_context):
         url = "http://localhost:8080/v2/valuestore/${LOGPREP_LIST}"
-        responses.add(
-            responses.GET,
-            url.replace("${LOGPREP_LIST}", "hosts.yml"),
-            yaml_content,
-            content_type="application/yaml",
+        provision_context(
+            Endpoint(
+                url=url.replace("${LOGPREP_LIST}", "hosts.yml"),
+                body=yaml_content,
+                content_type="application/yaml",
+            ),
         )
         list_comparison = {
             "source_fields": ["user"],
@@ -703,9 +951,11 @@ class TestListComparison(BaseProcessorTestCase):
             pytest.param({"_": ["Franz", "Heinz", "Hans"]}, "_"),
         ],
     )
-    def test_loads_json_list_from_file(self, json_content, content_field, tmp_path):
+    def test_loads_json_list_from_file(
+        self, json_content, content_field, tmp_path, provision_context
+    ):
         file_name = "file.json"
-        (tmp_path / file_name).write_text(json.dumps(json_content))
+        provision_context(File(path=file_name, body=json.dumps(json_content)))
         list_comparison = {
             "source_fields": ["user"],
             "target_field": "user_results",
@@ -727,9 +977,11 @@ class TestListComparison(BaseProcessorTestCase):
             pytest.param({"": ["Franz", "Heinz", "Hans"]}, None),
         ],
     )
-    def test_fail_on_json_list_load_from_file(self, json_content, content_field, tmp_path):
+    def test_fail_on_json_list_load_from_file(
+        self, json_content, content_field, tmp_path, provision_context
+    ):
         file_name = "file.json"
-        (tmp_path / file_name).write_text(json.dumps(json_content))
+        provision_context(File(path=file_name, body=json.dumps(json_content)))
 
         RefreshableGetter.reset()
         processor = self._create_test_instance(
@@ -754,11 +1006,17 @@ class TestListComparison(BaseProcessorTestCase):
         with pytest.raises(InvalidResourcesError, match="Content is not a list"):
             processor.setup()
 
-    @responses.activate
-    def test_static_http_list_is_updated_by_refresh_callback(self, tmp_path):
+    def test_static_http_list_is_updated_by_refresh_callback(self, tmp_path, provision_context):
         url = "http://localhost/tests/testdata/bad_users.list?ref=bla"
-        responses.add(responses.GET, url, "Franz\nHeinz\nHans\n")
-        responses.add(responses.GET, url, "Franz\nHeinz\n")
+        provision_context(
+            Endpoint(
+                url=url,
+                responses=[
+                    Response(body="Franz\nHeinz\nHans\n", content_type="text/plain"),
+                    Response(body="Franz\nHeinz\n", content_type="text/plain"),
+                ],
+            ),
+        )
 
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps({url: {"refresh_interval": 10}}))
@@ -785,11 +1043,11 @@ class TestListComparison(BaseProcessorTestCase):
             HttpGetter(target=url, protocol="http").scheduler.run_all()
             assert _compare_sets(rule) == {"bad_users.list": {"Franz", "Heinz"}}
 
-    @responses.activate
-    def test_resolves_dynamic_http_template_from_event_lazily(self):
+    def test_resolves_dynamic_http_template_from_event_lazily(self, provision_context):
         document = {"tenant": "acme", "user": "Foo"}
         url = "http://localhost/acme/bad_users.list"
-        responses.add(responses.GET, url=url, body="Foo\nBar\n", status=200)
+        endpoint = Endpoint(url=url, body="Foo\nBar\n", content_type="text/plain")
+        provision_context(endpoint)
 
         processor = self._create_lister(
             [
@@ -806,14 +1064,13 @@ class TestListComparison(BaseProcessorTestCase):
         )
         rule = processor.rules[0]
 
-        assert len(responses.calls) == 0
+        assert endpoint.call_count == 0
 
         processor.process(document)
 
         assert document["user_results"] == {"in_list": ["bad_users.list"]}
         assert _compare_sets(rule, {"tenant": "acme"}) == {"bad_users.list": {"Foo", "Bar"}}
-        assert len(responses.calls) == 1
-        assert responses.calls[0].request.url == url
+        assert endpoint.call_count == 1
 
     @pytest.mark.parametrize(
         "list_path, environment",
@@ -826,12 +1083,14 @@ class TestListComparison(BaseProcessorTestCase):
             ),
         ],
     )
-    @responses.activate
-    def test_resolves_dynamic_template_in_list_file_path(self, list_path, environment):
+    def test_resolves_dynamic_template_in_list_file_path(
+        self, list_path, environment, provision_context
+    ):
         document = {"tenant": {"id": "acme"}, "user": "Foo"}
         path_prefix = "customers/" if environment else ""
         url = f"http://localhost/{path_prefix}acme/bad_users.list"
-        responses.add(responses.GET, url=url, body="Foo\nBar\n", status=200)
+        endpoint = Endpoint(url=url, body="Foo\nBar\n", content_type="text/plain")
+        provision_context(endpoint)
 
         with mock_env(environment):
             processor = self._create_lister(
@@ -849,19 +1108,18 @@ class TestListComparison(BaseProcessorTestCase):
             )
             rule = processor.rules[0]
 
-            assert len(responses.calls) == 0
+            assert endpoint.call_count == 0
             processor.setup()
             processor.process(document)
             assert _compare_sets(rule, {"tenant": {"id": "acme"}}) == {list_path: {"Foo", "Bar"}}
 
         assert document["user_results"] == {"in_list": [list_path]}
-        assert len(responses.calls) == 1
-        assert responses.calls[0].request.url == url
+        assert endpoint.call_count == 1
 
-    @responses.activate
-    def test_resolves_environment_template_in_list_file_path_during_setup(self):
+    def test_resolves_environment_template_in_list_file_path_during_setup(self, provision_context):
         url = "http://localhost/acme/bad_users.list"
-        responses.add(responses.GET, url=url, body="Foo\nBar\n", status=200)
+        endpoint = Endpoint(url=url, body="Foo\nBar\n", content_type="text/plain")
+        provision_context(endpoint)
 
         with mock_env({"LIST_TENANT": "acme"}):
             processor = self._create_lister(
@@ -882,16 +1140,15 @@ class TestListComparison(BaseProcessorTestCase):
                 "${LIST_TENANT}/bad_users.list": {"Foo", "Bar"}
             }
 
-        assert len(responses.calls) == 1
-        assert responses.calls[0].request.url == url
+        assert endpoint.call_count == 1
 
-    @responses.activate
-    def test_loads_static_and_dynamic_list_file_paths_lazily(self):
+    def test_loads_static_and_dynamic_list_file_paths_lazily(self, provision_context):
         document = {"tenant": {"id": "acme"}, "user": "Foo"}
         static_url = "http://localhost/common.list"
         dynamic_url = "http://localhost/acme/bad_users.list"
-        responses.add(responses.GET, url=static_url, body="Foo\n", status=200)
-        responses.add(responses.GET, url=dynamic_url, body="Foo\nBar\n", status=200)
+        static_endpoint = Endpoint(url=static_url, body="Foo\n", content_type="text/plain")
+        dynamic_endpoint = Endpoint(url=dynamic_url, body="Foo\nBar\n", content_type="text/plain")
+        provision_context(static_endpoint, dynamic_endpoint)
 
         processor = self._create_lister(
             [
@@ -918,7 +1175,7 @@ class TestListComparison(BaseProcessorTestCase):
         assert document["user_results"] == {
             "in_list": ["common.list", "${tenant.id}/bad_users.list"]
         }
-        assert len(responses.calls) == 2
+        assert static_endpoint.call_count + dynamic_endpoint.call_count == 2
 
     @pytest.mark.parametrize(
         "document, url_template",
@@ -950,11 +1207,13 @@ class TestListComparison(BaseProcessorTestCase):
             ),
         ],
     )
-    @responses.activate
-    def test_resolves_dynamic_http_template_with_field_syntax(self, document, url_template):
+    def test_resolves_dynamic_http_template_with_field_syntax(
+        self, document, url_template, provision_context
+    ):
         list_name = "bad_users.list"
         url = "http://localhost/acme/bad_users.list"
-        responses.add(responses.GET, url=url, body="Foo\nBar\n", status=200)
+        endpoint = Endpoint(url=url, body="Foo\nBar\n", content_type="text/plain")
+        provision_context(endpoint)
 
         processor = self._create_lister(
             [
@@ -970,16 +1229,16 @@ class TestListComparison(BaseProcessorTestCase):
             ]
         )
 
-        assert len(responses.calls) == 0
+        assert endpoint.call_count == 0
 
         processor.process(document)
 
         assert document["user_results"] == {"in_list": [list_name]}
-        assert len(responses.calls) == 1
-        assert responses.calls[0].request.url == url
+        assert endpoint.call_count == 1
 
-    @responses.activate
-    def test_dynamic_http_template_rejects_non_scalar_slice_value(self):
+    def test_dynamic_http_template_rejects_non_scalar_slice_value(self, provision_context):
+        endpoint = Endpoint(url_pattern=r"https?://.*", repeat=0)
+        provision_context(endpoint)
         document = {"tenants": ["acme", "beta"], "user": "Foo"}
         expected = {**document, "tags": ["_list_comparison_failure"]}
 
@@ -1005,10 +1264,11 @@ class TestListComparison(BaseProcessorTestCase):
             r"value for.*\'tenants\.0\:2\'.*not.*scalar",
             _warning_str(result.warnings[0]),
         )
-        assert len(responses.calls) == 0
+        assert endpoint.call_count == 0
 
-    @responses.activate
-    def test_dynamic_http_template_rejects_non_scalar_event_value(self):
+    def test_dynamic_http_template_rejects_non_scalar_event_value(self, provision_context):
+        endpoint = Endpoint(url_pattern=r"https?://.*", repeat=0)
+        provision_context(endpoint)
         document = {"tenant": ["acme"], "user": "Foo"}
         expected = {"tenant": ["acme"], "user": "Foo", "tags": ["_list_comparison_failure"]}
 
@@ -1032,10 +1292,13 @@ class TestListComparison(BaseProcessorTestCase):
         assert len(result.warnings) == 1
         assert isinstance(result.warnings[0], ProcessingWarning)
         assert re.search(r"value for.*'tenant'.*not.*scalar", _warning_str(result.warnings[0]))
-        assert len(responses.calls) == 0
+        assert endpoint.call_count == 0
 
-    @responses.activate
-    def test_dynamic_http_template_adds_failure_tag_if_event_field_is_missing(self):
+    def test_dynamic_http_template_adds_failure_tag_if_event_field_is_missing(
+        self, provision_context
+    ):
+        endpoint = Endpoint(url_pattern=r"https?://.*", repeat=0)
+        provision_context(endpoint)
         document = {"user": "Foo"}
         expected = {"user": "Foo", "tags": ["_list_comparison_failure"]}
 
@@ -1059,14 +1322,14 @@ class TestListComparison(BaseProcessorTestCase):
         assert len(result.warnings) == 1
         assert isinstance(result.warnings[0], ProcessingWarning)
         assert re.search(r"missing.*\'tenant\'", _warning_str(result.warnings[0]))
-        assert len(responses.calls) == 0
+        assert endpoint.call_count == 0
 
-    @responses.activate
-    def test_reuses_dynamic_http_compare_set_and_signals_activity(self):
+    def test_reuses_dynamic_http_compare_set_and_signals_activity(self, provision_context):
         first_document = {"tenant": "acme", "user": "Foo"}
         second_document = {"tenant": "acme", "user": "Bar"}
         url = "http://localhost/acme/bad_users.list"
-        responses.add(responses.GET, url=url, body="Foo\nBar\n", status=200)
+        endpoint = Endpoint(url=url, body="Foo\nBar\n", content_type="text/plain")
+        provision_context(endpoint)
         processor = self._create_lister(
             [
                 {
@@ -1083,29 +1346,30 @@ class TestListComparison(BaseProcessorTestCase):
         with mock.patch("logprep.util.getter.time.monotonic", return_value=100.0):
 
             processor.process(first_document)
-            assert len(responses.calls) == 1
+            assert endpoint.call_count == 1
 
             assert HttpGetter._target_to_data_caches[url].last_called == 100.0
 
         with mock.patch("logprep.util.getter.time.monotonic", return_value=125.0):
 
             processor.process(second_document)
-            assert len(responses.calls) == 1
+            assert endpoint.call_count == 1
 
             assert HttpGetter._target_to_data_caches[url].last_called == 125.0
 
         assert first_document["user_results"] == {"in_list": ["bad_users.list"]}
         assert second_document["user_results"] == {"in_list": ["bad_users.list"]}
 
-    @responses.activate
-    def test_dynamic_not_in_list_uses_current_event_compare_set(self):
+    def test_dynamic_not_in_list_uses_current_event_compare_set(self, provision_context):
         first_document = {"tenant": "acme", "user": "Foo"}
         second_document = {"tenant": "beta", "user": "Missing"}
         list_name = "bad_users.list"
         first_url = "http://localhost/acme/bad_users.list"
         second_url = "http://localhost/beta/bad_users.list"
-        responses.add(responses.GET, url=first_url, body="Foo\n", status=200)
-        responses.add(responses.GET, url=second_url, body="Bar\n", status=200)
+        provision_context(
+            Endpoint(url=first_url, body="Foo\n", content_type="text/plain"),
+            Endpoint(url=second_url, body="Bar\n", content_type="text/plain"),
+        )
 
         processor = self._create_lister(
             [
@@ -1130,12 +1394,11 @@ class TestListComparison(BaseProcessorTestCase):
         assert _compare_sets(rule, {"tenant": "acme"}) == {list_name: {"Foo"}}
         assert _compare_sets(rule, {"tenant": "beta"}) == {list_name: {"Bar"}}
 
-    @responses.activate
-    def test_dynamic_empty_http_list_is_used_for_not_in_list(self):
+    def test_dynamic_empty_http_list_is_used_for_not_in_list(self, provision_context):
         document = {"tenant": "acme", "user": "Foo"}
         list_name = "bad_users.list"
         url = "http://localhost/acme/bad_users.list"
-        responses.add(responses.GET, url=url, body="", status=200)
+        provision_context(Endpoint(url=url, body="", content_type="text/plain"))
 
         processor = self._create_lister(
             [
@@ -1161,15 +1424,16 @@ class TestListComparison(BaseProcessorTestCase):
         }
         assert _compare_sets(rule, {"tenant": "acme"}) == {list_name: set()}
 
-    @responses.activate
-    def test_dynamic_http_failure_does_not_mark_rule_failed(self):
+    def test_dynamic_http_failure_does_not_mark_rule_failed(self, provision_context):
         failed_document = {"tenant": "acme", "user": "Foo"}
         successful_document = {"tenant": "beta", "user": "Foo"}
         list_name = "bad_users.list"
         failed_url = "http://localhost/acme/bad_users.list"
         successful_url = "http://localhost/beta/bad_users.list"
-        responses.add(responses.GET, url=failed_url, status=500)
-        responses.add(responses.GET, url=successful_url, body="Foo\n", status=200)
+        provision_context(
+            Endpoint(url=failed_url, status=500, repeat=4, content_type="text/plain"),
+            Endpoint(url=successful_url, body="Foo\n", content_type="text/plain"),
+        )
 
         processor = self._create_lister(
             [
@@ -1209,11 +1473,11 @@ class TestListComparison(BaseProcessorTestCase):
         assert rule.data_error is None
         assert _compare_sets(rule, {"tenant": "beta"}) == {list_name: {"Foo"}}
 
-    @responses.activate
-    def test_removes_timed_out_dynamic_compare_set(self):
+    def test_removes_timed_out_dynamic_compare_set(self, provision_context):
         document = {"tenant": "acme", "user": "Foo"}
         url = "http://localhost/acme/bad_users.list"
-        responses.add(responses.GET, url=url, body="Foo\n", status=200)
+        endpoint = Endpoint(url=url, body="Foo\n", content_type="text/plain", repeat=2)
+        provision_context(endpoint)
 
         processor = self._create_lister(
             [
@@ -1232,7 +1496,7 @@ class TestListComparison(BaseProcessorTestCase):
             processor.process(document)
 
         assert url in HttpGetter._target_to_data_caches
-        assert len(responses.calls) == 1
+        assert endpoint.call_count == 1
 
         with mock.patch("logprep.util.getter.time.monotonic", return_value=161.1):
             refresh_getters()
@@ -1240,7 +1504,7 @@ class TestListComparison(BaseProcessorTestCase):
         assert url not in HttpGetter._target_to_data_caches
 
         processor.process(document)
-        assert len(responses.calls) == 2
+        assert endpoint.call_count == 2
 
     @pytest.mark.parametrize(
         "http_list_content, expected_content",
@@ -1249,14 +1513,14 @@ class TestListComparison(BaseProcessorTestCase):
             pytest.param("\n", {""}, id="single-empty-line"),
         ],
     )
-    @responses.activate
     def test_static_http_empty_body_or_empty_line_updates_compare_set(
-        self, http_list_content, expected_content
+        self, http_list_content, expected_content, provision_context
     ):
         document = {"user": "Foo"}
         list_name = "bad_users.list"
         url = "http://localhost/tests/testdata/bad_users.list?ref=bla"
-        responses.add(responses.GET, url=url, body=http_list_content, status=200)
+        endpoint = Endpoint(url=url, body=http_list_content, content_type="text/plain")
+        provision_context(endpoint)
 
         processor = self._create_lister(
             [
@@ -1278,8 +1542,7 @@ class TestListComparison(BaseProcessorTestCase):
         processor.process(document)
 
         assert document == {"user": "Foo", "user_results": {"not_in_list": [list_name]}}
-        assert len(responses.calls) == 1
-        assert responses.calls[0].request.url == url
+        assert endpoint.call_count == 1
         assert _compare_sets(rule) == {list_name: expected_content}
 
     @responses.activate

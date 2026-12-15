@@ -31,6 +31,7 @@
 * test: standardize `domain_resolver` tests in both NG and non-NG
 * test: standardize `generic_adder` tests in both NG and non-NG
 * test: standardize `generic_resolver` tests in both NG and non-NG
+* test: standardize `list_comparison` tests in both NG and non-NG
 * test: remove redundant test cases in `generic_resolver`
 * util: `extra_events` from any processor now get a deterministic ID if event_id is enabled
 * ng: produce each batch at once on a dedicated thread in `confluentkafka_output`
