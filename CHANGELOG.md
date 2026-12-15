@@ -26,6 +26,14 @@
 * docs: enable syntax highlighting based on file extensions for included file contents
 * benchmark: add `--processor-benchmark` flag to pytest
 * test: improve `selective_extractor` test cases
+* test: standardize `requester` tests in both NG and non-NG
+* test: integrate `requester` examples into the Sphinx documentation
+* test: standardize `domain_resolver` tests in both NG and non-NG
+* test: standardize `generic_adder` tests in both NG and non-NG
+* test: standardize `generic_resolver` tests in both NG and non-NG
+* test: standardize `list_comparison` tests in both NG and non-NG
+* test: standardize `network_comparison` tests in both NG and non-NG
+* test: remove redundant test cases in `generic_resolver`
 * util: `extra_events` from any processor now get a deterministic ID if event_id is enabled
 * ng: produce each batch at once on a dedicated thread in `confluentkafka_output`
 * ng: add `send_time_per_batch` and `number_of_serialization_errors` metrics to `confluentkafka_output`

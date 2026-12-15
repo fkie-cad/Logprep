@@ -60,6 +60,12 @@ A speaking example for event enrichment via external api:
    :undoc-members:
    :inherited-members:
    :noindex:
+
+Examples for requester:
+------------------------------------------------
+
+.. datatemplate:import-module:: tests.unit.processor.requester.test_requester
+   :template: testcase-renderer.tmpl
 """
 
 import inspect
