@@ -14,6 +14,7 @@ from logprep.util.credentials import (
     OAuth2PasswordFlowCredentials,
     OAuth2TokenCredentials,
 )
+from logprep.util.tls import TlsConfigurationError
 
 
 @pytest.fixture
@@ -48,6 +49,34 @@ class TestAiohttpCredentials:
         session = await credentials.get_aiohttp_session()
         assert session.trust_env is True
 
+    @pytest.mark.parametrize(
+        "ca_cert, trust_public_cas", [(None, None), ("/path/to/ca.pem", True), (None, False)]
+    )
+    async def test_session_uses_tls_options(self, ca_cert, trust_public_cas, credential_cleanup):
+        credentials = OAuth2TokenCredentials(
+            token="token", ca_cert=ca_cert, trust_public_cas=trust_public_cas
+        )
+        credential_cleanup.append(credentials)
+        ssl_context = mock.MagicMock()
+        session = mock.MagicMock(spec=aiohttp.ClientSession)
+        session.headers = {}
+        with (
+            mock.patch(
+                "logprep.util.credentials.create_ssl_context", return_value=ssl_context
+            ) as create_context,
+            mock.patch("logprep.util.credentials.aiohttp.TCPConnector") as create_connector,
+            mock.patch("logprep.util.credentials.aiohttp.ClientSession", return_value=session),
+        ):
+            await credentials.get_aiohttp_session()
+        create_context.assert_called_once_with(ca_cert, trust_public_cas)
+        create_connector.assert_called_once_with(ssl=ssl_context)
+
+    async def test_mtls_invalid_client_certificate_raises(self, credential_cleanup):
+        credentials = MTLSCredentials(client_key="/missing.key", cert="/missing.crt")
+        credential_cleanup.append(credentials)
+        with pytest.raises(TlsConfigurationError, match="Invalid client certificate"):
+            await credentials.get_aiohttp_session()
+
     async def test_mtls_connector(self, credential_cleanup):
         credentials = MTLSCredentials(
             cert="client.pem",
@@ -63,7 +92,7 @@ class TestAiohttpCredentials:
 
         with (
             mock.patch(
-                "logprep.util.credentials.ssl.create_default_context",
+                "logprep.util.credentials.create_ssl_context",
                 return_value=ssl_context,
             ) as create_context,
             mock.patch(
@@ -79,7 +108,7 @@ class TestAiohttpCredentials:
 
         assert result is session
 
-        create_context.assert_called_once_with(cafile="ca.pem")
+        create_context.assert_called_once_with("ca.pem", None)
         ssl_context.load_cert_chain.assert_called_once_with(
             certfile="client.pem",
             keyfile="client.key",

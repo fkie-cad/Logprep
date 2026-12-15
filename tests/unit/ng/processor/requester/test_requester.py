@@ -19,6 +19,7 @@ from aiohttp import web
 
 from logprep.ng.abc.event import InputMeta, LogEvent
 from logprep.ng.processor.requester.processor import Requester
+from logprep.util.tls import TlsConfigurationError
 from tests.unit.ng.processor.base import BaseProcessorTestCase
 from tests.unit.processor.requester.test_requester import (
     failure_test_cases as non_ng_failure_test_cases,
@@ -26,6 +27,8 @@ from tests.unit.processor.requester.test_requester import (
 from tests.unit.processor.requester.test_requester import (
     test_cases as non_ng_test_cases,
 )
+
+TLS_DIR = "tests/testdata/unit/tls"
 
 test_cases = deepcopy(non_ng_test_cases)
 
@@ -259,27 +262,27 @@ class TestRequester(BaseProcessorTestCase[Requester]):
         assert timeout.sock_connect == 2
         assert timeout.sock_read == 7
 
-    def test_convert_ssl_uses_verify_path_as_ca_bundle(self):
+    async def test_convert_ssl_uses_verify_path_as_ca_bundle(self):
+        await self.object.setup()
         ssl_context = mock.Mock()
 
         with mock.patch(
-            "logprep.ng.processor.requester.processor.ssl.create_default_context",
+            "logprep.ng.processor.requester.processor.create_ssl_context",
             return_value=ssl_context,
         ) as create_default_context:
             kwargs = {"verify": "/path/to/ca.pem"}
 
-            Requester._convert_ssl(kwargs)
+            self.object._convert_ssl(kwargs)
 
-        create_default_context.assert_called_once_with(
-            cafile="/path/to/ca.pem",
-        )
+        create_default_context.assert_called_once_with("/path/to/ca.pem")
         assert kwargs == {"ssl": ssl_context}
 
-    def test_convert_ssl_loads_client_certificate_tuple(self):
+    async def test_convert_ssl_loads_client_certificate_tuple(self):
+        await self.object.setup()
         ssl_context = mock.Mock()
 
         with mock.patch(
-            "logprep.ng.processor.requester.processor.ssl.create_default_context",
+            "logprep.ng.processor.requester.processor.create_ssl_context",
             return_value=ssl_context,
         ):
             kwargs = {
@@ -289,13 +292,53 @@ class TestRequester(BaseProcessorTestCase[Requester]):
                 )
             }
 
-            Requester._convert_ssl(kwargs)
+            self.object._convert_ssl(kwargs)
 
         ssl_context.load_cert_chain.assert_called_once_with(
             certfile="/path/to/client.pem",
             keyfile="/path/to/client.key",
         )
         assert kwargs == {"ssl": ssl_context}
+
+    async def test_convert_ssl_reuses_context_for_same_options(self):
+        await self.object.setup()
+        with mock.patch(
+            "logprep.ng.processor.requester.processor.create_ssl_context",
+            side_effect=lambda *_: mock.Mock(),
+        ) as create_context:
+            first = {"cert": "/path/to/client.pem"}
+            second = {"cert": "/path/to/client.pem"}
+            other = {"cert": "/path/to/other.pem"}
+            for kwargs in (first, second, other):
+                self.object._convert_ssl(kwargs)
+
+        assert first["ssl"] is second["ssl"]
+        assert other["ssl"] is not first["ssl"]
+        assert create_context.call_count == 2
+
+    async def test_setup_rejects_invalid_client_certificate_of_rule(self):
+        rule = mock.Mock(kwargs={"url": "https://target", "cert": "/missing.pem"})
+        with mock.patch.object(Requester, "rules", new_callable=mock.PropertyMock) as rules:
+            rules.return_value = [rule]
+            with pytest.raises(TlsConfigurationError, match="Invalid client certificate"):
+                await self.object.setup()
+
+    async def test_setup_loads_client_certificates_of_rules(self):
+        client_pem = f"{TLS_DIR}/localhost.pem"
+        rule_kwargs = {"url": "https://target", "cert": client_pem}
+        rule = mock.Mock(kwargs=rule_kwargs)
+        with mock.patch.object(Requester, "rules", new_callable=mock.PropertyMock) as rules:
+            rules.return_value = [rule, rule]
+            await self.object.setup()
+        cache = self.object._ssl_option_cached
+        assert cache.cache_info().currsize == 1
+        assert rule_kwargs == {"url": "https://target", "cert": client_pem}
+
+        request_kwargs = {"cert": client_pem}
+        self.object._convert_ssl(request_kwargs)
+
+        assert request_kwargs == {"ssl": cache(True, client_pem)}
+        assert cache.cache_info().misses == 1
 
     async def test_setup_creates_session_with_trust_env_enabled(self):
         await self.object.setup()

@@ -96,7 +96,6 @@ import asyncio
 import typing
 import zlib
 from abc import ABC
-from base64 import b64encode
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from functools import cached_property
@@ -128,11 +127,7 @@ from logprep.ng.util import http
 from logprep.ng.util.async_helpers import StoppableTask
 from logprep.ng.util.workflow.worker import SizeLimitedQueue
 from logprep.util import rstr
-from logprep.util.credentials import (
-    BasicAuthCredentials,
-    Credentials,
-    CredentialsFactory,
-)
+from logprep.util.credentials import CredentialsFactory, EndpointCredentials
 from logprep.util.helper import add_fields_to
 
 
@@ -148,8 +143,8 @@ class HttpEndpoint(ABC):
         Collects Metadata on True (default)
     metafield_name: str
         Defines key name for metadata
-    credentials: dict
-        Includes authentication credentials, if unset auth is disabled
+    credentials: Sequence[EndpointCredentials] | None
+        Accepted basic authentication credentials, if None auth is disabled
     """
 
     # pylint: disable=too-many-arguments
@@ -159,7 +154,7 @@ class HttpEndpoint(ABC):
         original_event_field: dict[str, str] | None,
         collect_meta: bool,
         metafield_name: str,
-        credentials: list[Credentials] | Credentials | None,
+        credentials: Sequence[EndpointCredentials] | None,
         metrics: "HttpInput.Metrics",
         copy_headers_to_logs: set[str],
     ) -> None:
@@ -172,20 +167,11 @@ class HttpEndpoint(ABC):
 
         self.metafield_name = metafield_name
         self.metrics = metrics
-        self.basicauth_b64: list[str] = []
-
-        self.credentials = None
-
-        if credentials:
-            credentials = [credentials] if isinstance(credentials, Credentials) else credentials
-            for cred in credentials:
-                if isinstance(cred, BasicAuthCredentials):
-                    self.basicauth_b64.append(
-                        b64encode(f"{cred.username}:{cred.password}".encode("utf-8")).decode(
-                            "utf-8"
-                        )
-                    )
-            self.credentials = credentials
+        self.basicauth_b64: Sequence[str] | None = (
+            None
+            if credentials is None
+            else [credential.basicauth_b64 for credential in credentials]
+        )
 
     def collect_metrics(self):
         """Increment number of requests"""

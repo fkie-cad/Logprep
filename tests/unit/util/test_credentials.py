@@ -18,13 +18,14 @@ from logprep.util.credentials import (
     CredentialsBadRequestError,
     CredentialsFactory,
     CredentialsFileSchema,
+    EndpointCredentials,
     MTLSCredentials,
     OAuth2ClientFlowCredentials,
     OAuth2PasswordFlowCredentials,
     OAuth2TokenCredentials,
 )
 from logprep.util.defaults import ENV_NAME_LOGPREP_CREDENTIALS_FILE
-from tests.utils import mock_env
+from tests.utils import File, mock_env
 
 
 class TestBasicAuthCredentials:
@@ -806,7 +807,7 @@ getter:
                 InvalidConfigurationError,
             ),
             (
-                "Return OAuth2PassowordFlowCredentials object with extra client_id",
+                "Raise if OAuth2PasswordFlowCredentials get client_id without client_secret",
                 """---
 getter:
     "https://some.url":
@@ -815,8 +816,8 @@ getter:
         username: test
         password: test
 """,
-                OAuth2PasswordFlowCredentials,
                 None,
+                InvalidConfigurationError,
             ),
             (
                 "Return OAuthTokenCredential object when other params are given",
@@ -986,8 +987,9 @@ input:
 """)
         with mock_env({ENV_NAME_LOGPREP_CREDENTIALS_FILE: str(credential_file_path)}):
             creds = CredentialsFactory.from_endpoint("/some/auth/endpoint")
-            assert isinstance(creds, BasicAuthCredentials)
-            assert "test_user" in creds.username
+            assert creds == [
+                EndpointCredentials(username="test_user", password="myverysecretpassword")
+            ]
 
     def test_credentials_returns_none_if_env_not_set(self):
         creds = CredentialsFactory.from_target("https://some.url/configuration")
@@ -1018,7 +1020,7 @@ getter:
             (
                 "Return OAuthPasswordFlowCredential object when password file is given",
                 "password_file",
-                "endpoint: https://endpoint.end",
+                "endpoint: https://endpoint.end\n        client_secret: testsecret",
                 "hiansdnjskwuthisisaverysecretsecret",
                 OAuth2PasswordFlowCredentials,
             ),
@@ -1096,9 +1098,9 @@ getter:
         }
         _ = CredentialsFactory.from_dict(credentials_file_content_with_extra_params)
         mock_logger.warning.assert_called_once()
-        assert re.search(
-            r"OAuth password authorization for confidential clients",
-            mock_logger.mock_calls[0][1][0],
+        assert mock_logger.warning.call_args.args[1:] == (
+            ["extra_param"],
+            "OAuth2PasswordFlowCredentials",
         )
 
     def test_from_target_raises_when_getter_key_not_set(self, tmp_path):
@@ -1152,6 +1154,234 @@ class TestMTLSCredentials:
         assert "path/to/cert" in test._session.cert
         assert "path/to/key" in test._session.cert
         assert "path/to/ca/cert" in test._session.verify
+
+
+class TestCaCert:
+    @pytest.mark.parametrize(
+        "entry, expected_type",
+        [
+            ("token: abc", OAuth2TokenCredentials),
+            ("username: u\n        password: p", BasicAuthCredentials),
+            (
+                "endpoint: https://idp\n        client_id: c\n        client_secret: s",
+                OAuth2ClientFlowCredentials,
+            ),
+            (
+                "endpoint: https://idp\n        username: u\n        password: p",
+                OAuth2PasswordFlowCredentials,
+            ),
+            ("client_key: k\n        cert: c", MTLSCredentials),
+            ("", Credentials),
+        ],
+    )
+    def test_ca_cert_is_set_for_every_credential_type(self, tmp_path, entry, expected_type):
+        credential_file_path = tmp_path / "credentials.yml"
+        credential_file_path.write_text(f"""---
+getter:
+    "https://some.url":
+        ca_cert: /path/to/ca.pem
+        {entry}
+""")
+        with (
+            mock_env({ENV_NAME_LOGPREP_CREDENTIALS_FILE: str(credential_file_path)}),
+            mock.patch.object(CredentialsFactory, "_logger") as logger,
+        ):
+            creds = CredentialsFactory.from_target("https://some.url")
+        assert type(creds) is expected_type  # pylint: disable=unidiomatic-typecheck
+        assert creds.ca_cert == "/path/to/ca.pem"
+        logger.warning.assert_not_called()
+
+    def test_tls_options_default_to_none(self):
+        creds = OAuth2TokenCredentials(token="abc")
+        assert creds.ca_cert is None
+        assert creds.trust_public_cas is None
+
+    @pytest.mark.parametrize("trust_public_cas", [True, False])
+    def test_trust_public_cas_is_set_without_warning(self, trust_public_cas):
+        with mock.patch.object(CredentialsFactory, "_logger") as logger:
+            creds = CredentialsFactory.from_dict(
+                {"token": "abc", "trust_public_cas": trust_public_cas}
+            )
+        assert isinstance(creds, OAuth2TokenCredentials)
+        assert creds.trust_public_cas is trust_public_cas
+        assert creds.ca_cert is None
+        logger.warning.assert_not_called()
+
+    def test_entry_with_only_tls_options_returns_plain_credentials(self):
+        creds = CredentialsFactory.from_dict({"trust_public_cas": True})
+        assert type(creds) is Credentials  # pylint: disable=unidiomatic-typecheck
+        assert creds.trust_public_cas is True
+
+    def test_invalid_trust_public_cas_type_raises(self):
+        with pytest.raises(InvalidConfigurationError, match="Wrong type"):
+            CredentialsFactory.from_dict({"token": "abc", "trust_public_cas": "yes"})
+
+    @pytest.mark.parametrize(
+        "endpoint_entry",
+        [
+            pytest.param({"ca_cert": "/ca.pem"}, id="only tls options"),
+            pytest.param({"token": "t"}, id="token"),
+            pytest.param(
+                {"endpoint": "https://idp", "client_id": "c", "client_secret": "s"},
+                id="oauth client flow",
+            ),
+            pytest.param({"client_key": "key.pem", "cert": "cert.pem"}, id="mtls"),
+            pytest.param(
+                {"username": "u", "ca_cert_file": "/missing.pem"}, id="unread file option"
+            ),
+            pytest.param(
+                {"username": "u", "password": "p", "trust_public_cas": True},
+                id="basic auth + public",
+            ),
+            pytest.param(
+                [
+                    {"username": "u", "password": "p"},
+                    {"username": "v", "password": "q", "ca_cert": "/ca.pem"},
+                ],
+                id="2x basic auth and custom ca_cert",
+            ),
+        ],
+    )
+    def test_non_basic_auth_options_are_rejected_for_input_endpoints(
+        self, provision_context, endpoint_entry
+    ):
+        provision_context(
+            File(path="credentials.yml", json={"input": {"endpoints": {"/path": endpoint_entry}}})
+        )
+        with mock_env({ENV_NAME_LOGPREP_CREDENTIALS_FILE: "credentials.yml"}):
+            with pytest.raises(InvalidConfigurationError, match="Unsupported options .* '/path'"):
+                CredentialsFactory.from_endpoint("/path")
+
+    @pytest.mark.parametrize(
+        "endpoint_entry, match",
+        [
+            pytest.param({"username": "u"}, "missing .* 'password'", id="missing password"),
+            pytest.param({"username": "u", "password": 1}, "'password' must be", id="wrong type"),
+            pytest.param("u:p", "Invalid credentials", id="no mapping"),
+            pytest.param(
+                {"username": "u", "password": "p", "password_file": "/missing.txt"},
+                "Both secret and secret file given for \\['password'\\]",
+                id="password and password_file",
+            ),
+        ],
+    )
+    def test_invalid_input_endpoint_credentials_raise(
+        self, provision_context, endpoint_entry, match
+    ):
+        provision_context(
+            File(path="credentials.yml", json={"input": {"endpoints": {"/path": endpoint_entry}}})
+        )
+        with mock_env({ENV_NAME_LOGPREP_CREDENTIALS_FILE: "credentials.yml"}):
+            with pytest.raises(InvalidConfigurationError, match=match):
+                CredentialsFactory.from_endpoint("/path")
+
+    @pytest.mark.parametrize(
+        "endpoint_entry",
+        [
+            pytest.param(None, id="no credentials"),
+            pytest.param([], id="empty list"),
+            pytest.param({}, id="empty mapping"),
+            pytest.param([{}, None], id="list of empty entries"),
+        ],
+    )
+    def test_input_endpoint_without_credentials_needs_no_auth(
+        self, provision_context, endpoint_entry
+    ):
+        provision_context(
+            File(path="credentials.yml", json={"input": {"endpoints": {"/path": endpoint_entry}}})
+        )
+        with mock_env({ENV_NAME_LOGPREP_CREDENTIALS_FILE: "credentials.yml"}):
+            assert CredentialsFactory.from_endpoint("/path") is None
+            assert CredentialsFactory.from_endpoint("/other") is None
+
+    @mock_env({})
+    def test_input_endpoint_without_credentials_file_needs_no_auth(self):
+        assert CredentialsFactory.from_endpoint("/path") is None
+
+    def test_input_endpoint_password_file_is_resolved(self, provision_context):
+        provision_context(
+            File(path="password.txt", body="secret"),
+            File(
+                path="credentials.yml",
+                json={
+                    "input": {
+                        "endpoints": {"/path": {"username": "u", "password_file": "password.txt"}}
+                    }
+                },
+            ),
+        )
+        with mock_env({ENV_NAME_LOGPREP_CREDENTIALS_FILE: "credentials.yml"}):
+            assert CredentialsFactory.from_endpoint("/path") == [
+                EndpointCredentials(username="u", password="secret")
+            ]
+
+    def test_input_endpoint_credentials_encode_basic_auth(self):
+        credentials = EndpointCredentials(username="user", password="pass")
+        assert credentials.basicauth_b64 == "dXNlcjpwYXNz"
+        assert "pass" not in repr(credentials)
+
+    @pytest.mark.parametrize(
+        "mapping, duplicates",
+        [
+            ({"token": "t", "token_file": "/missing.txt"}, "['token']"),
+            (
+                {
+                    "endpoint": "https://idp",
+                    "client_id": "c",
+                    "client_secret": "s",
+                    "client_secret_file": "/missing.txt",
+                },
+                "['client_secret']",
+            ),
+        ],
+    )
+    def test_secret_and_secret_file_are_rejected_before_reading(self, mapping, duplicates):
+        with pytest.raises(InvalidConfigurationError, match=re.escape(duplicates)):
+            CredentialsFactory.from_dict(mapping)
+
+    def test_only_file_suffix_marks_secret_files(self):
+        with mock.patch.object(CredentialsFactory, "_logger") as logger:
+            creds = CredentialsFactory.from_dict({"token": "t", "my_file_note": "/missing.txt"})
+        assert isinstance(creds, OAuth2TokenCredentials)
+        assert logger.warning.call_args.args[1] == ["my_file_note"]
+
+    def test_timeout_is_configurable_for_oauth_flows(self):
+        with mock.patch.object(CredentialsFactory, "_logger") as logger:
+            creds = CredentialsFactory.from_dict(
+                {"endpoint": "https://idp", "client_id": "c", "client_secret": "s", "timeout": 5}
+            )
+        assert isinstance(creds, OAuth2ClientFlowCredentials)
+        assert creds.timeout == 5
+        logger.warning.assert_not_called()
+
+    def test_session_is_not_configurable(self):
+        with mock.patch.object(CredentialsFactory, "_logger") as logger:
+            creds = CredentialsFactory.from_dict({"token": "abc", "session": "something"})
+        assert isinstance(creds, OAuth2TokenCredentials)
+        assert creds._session is None  # pylint: disable=protected-access
+        assert logger.warning.call_args.args[1] == ["session"]
+
+    @pytest.mark.parametrize("client", [{"client_id": "c"}, {"client_secret": "s"}])
+    def test_password_flow_requires_client_id_and_secret_together(self, client):
+        with pytest.raises(ValueError, match="client_id and client_secret"):
+            OAuth2PasswordFlowCredentials(
+                endpoint="https://idp", username="u", password="p", **client
+            )
+        with pytest.raises(InvalidConfigurationError, match="client_id and client_secret"):
+            CredentialsFactory.from_dict(
+                {"endpoint": "https://idp", "username": "u", "password": "p", **client}
+            )
+
+    def test_invalid_ca_cert_type_raises(self):
+        with pytest.raises(InvalidConfigurationError, match="Wrong type"):
+            CredentialsFactory.from_dict({"token": "abc", "ca_cert": 1})
+
+    def test_get_session_sets_ca_cert_for_verification(self):
+        creds = BasicAuthCredentials(username="u", password="p", ca_cert="/path/to/ca.pem")
+        assert creds.get_session().verify == "/path/to/ca.pem"
+
+    def test_get_session_keeps_default_verification_without_ca_cert(self):
+        assert BasicAuthCredentials(username="u", password="p").get_session().verify is True
 
 
 class TestCredentialsFileSchema:
