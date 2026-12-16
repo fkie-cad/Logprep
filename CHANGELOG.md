@@ -11,12 +11,14 @@
 * ng: `requester` fails on setup for rules with invalid client certificates
 * credentials: reject a secret given together with its `*_file` variant
 * credentials: require `client_id` and `client_secret` together for oauth password flow
+* field_template: expression keys resolving to a string are no longer split at dots; use `| dotted_field`
 
 ### Features
 * credentials: accept optional `ca_cert` and `trust_public_cas` per `getter` entry in the credentials file
 * ng: allow disabling public CAs in http getters and `requester` with `LOGPREP_TRUST_PUBLIC_CAS=false`
 * credentials: `timeout` of oauth credentials can be set in the credentials file
 * ng: add `enable_idempotence` and `use_event_id_as_key` to `confluentkafka_output`
+* field_template: add function `dotted_field`; keys resolving to a list of strings create nested paths
 
 ### Improvements
 * ci: fix flaky kafka broker test
