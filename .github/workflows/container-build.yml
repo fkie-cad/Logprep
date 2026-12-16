@@ -41,7 +41,7 @@ jobs:
         with:
           version: "0.11.6"
       - name: Set up Nix
-        uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # https://github.com/cachix/install-nix-action/releases/tag/v31.11.3
+        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # https://github.com/cachix/install-nix-action/releases/tag/v32.1.0
       - name: Generate Image Tags
         id: image-tag
         env:
