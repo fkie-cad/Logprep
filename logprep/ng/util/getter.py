@@ -20,7 +20,6 @@ from typing import Any, ClassVar, Iterable, TypeAlias
 from urllib.parse import urlparse
 
 import aiohttp
-from aiohttp import ClientTimeout
 from attrs import define, field, validators
 from urllib3 import Retry
 
@@ -37,6 +36,7 @@ from logprep.util.defaults import (
     ENV_NAME_LOGPREP_GETTER_CONFIG,
 )
 from logprep.util.environ import ENV_VARS
+from logprep.util.tls import TlsConfigurationError
 
 logger = logging.getLogger("Getter")
 
@@ -198,8 +198,9 @@ class RefreshableGetter(Getter, ABC):
             raise ValueError(f"'timeout_interval' must be >= 0: {self._timeout_interval}")
 
         if self._refresh_interval > 0 and self.scheduler is None:
-            self.scheduler = AsyncScheduler()
-            self.scheduler.every(self._refresh_interval).seconds.do(self._refresh)  # type: ignore[attr-defined]
+            scheduler = AsyncScheduler()
+            scheduler.every(self._refresh_interval).seconds.do(self._refresh)
+            self.scheduler = scheduler
 
     @property
     def shared(self) -> DataSharedPerTarget:
@@ -263,7 +264,7 @@ class RefreshableGetter(Getter, ABC):
 
     @cached_property
     def legacy_target(self) -> str:
-        """Return the legacy target which is the target stripped of https:// and http:// protocol prefixes"""
+        """Return the legacy target which is the target stripped of https:// and http:// prefixes"""
         return self.target.removeprefix("https://").removeprefix("http://")
 
     @property
@@ -895,7 +896,7 @@ class HttpGetter(RefreshableGetter):
 
         try:
             session = await self._get_aiohttp_session()
-        except (aiohttp.ClientError, TimeoutError) as error:
+        except (aiohttp.ClientError, TimeoutError, TlsConfigurationError) as error:
             raise RefreshableGetterError(str(error)) from error
 
         retry_config = self._get_retry_config()
@@ -941,6 +942,8 @@ class HttpGetter(RefreshableGetter):
 
                     return content, content_type, response.status
 
+            except aiohttp.ClientConnectorCertificateError as error:
+                raise RefreshableGetterError(str(error)) from error
             except (
                 aiohttp.ClientConnectionError,
                 aiohttp.ClientPayloadError,

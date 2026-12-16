@@ -10,6 +10,23 @@ _ENV_SNAPSHOT = dict(os.environ)
 ENV_VARS = MappingProxyType(_ENV_SNAPSHOT)
 
 
+_TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
+_FALSE_VALUES = frozenset({"0", "false", "no", "off"})
+
+
+def get_env_bool(name: str, default: bool = False) -> bool:
+    """Read a boolean env var from the cached snapshot; unset means :code:`default`"""
+    value = ENV_VARS.get(name)
+    if value is None:
+        return default
+    value = value.strip().lower()
+    if value in _TRUE_VALUES:
+        return True
+    if value in _FALSE_VALUES:
+        return False
+    raise ValueError(f"Invalid value for {name}: '{value}', expected true or false")
+
+
 def del_env_var(name: str):
     """Remove an env var from :code:`os.environ` and the cached snapshot"""
     os.environ.pop(name, None)

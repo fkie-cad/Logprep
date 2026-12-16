@@ -1,12 +1,15 @@
 # pylint: disable=missing-docstring,protected-access
 import asyncio
+import ssl
 import typing
+from collections.abc import AsyncIterator
 from importlib.metadata import version
 from unittest import mock
 
 import aiohttp
 import pytest
 from aiohttp import web
+from pytest_aiohttp import AiohttpServer
 
 from logprep.ng.util.getter import (
     GetterFactory,
@@ -16,6 +19,12 @@ from logprep.ng.util.getter import (
 )
 from logprep.util.async_scheduler import AsyncScheduler
 from logprep.util.credentials import Credentials, CredentialsEnvNotFoundError
+from logprep.util.defaults import (
+    ENV_NAME_LOGPREP_CREDENTIALS_FILE,
+    ENV_NAME_LOGPREP_TRUST_PUBLIC_CAS,
+)
+from logprep.util.environ import _ENV_SNAPSHOT
+from tests.utils import mock_env
 
 
 # TODO(async-followup): try use conftest.py#clear_getter_cache
@@ -26,6 +35,83 @@ async def reset_refreshable_getters():
     yield
     RefreshableGetter.reset()
     HttpGetter._credentials_registry.clear()
+
+
+TLS_DIR = "tests/testdata/unit/tls"
+
+
+@pytest.fixture(name="https_url")
+async def fixture_https_url(
+    aiohttp_server: AiohttpServer, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[str]:
+    for name in ("HTTPS_PROXY", "https_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    for name in ("REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
+        monkeypatch.delitem(_ENV_SNAPSHOT, name, raising=False)
+
+    async def handler(_: web.Request) -> web.Response:
+        return web.json_response({"key": "value"})
+
+    app = web.Application()
+    app.router.add_get("/data", handler)
+    context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    context.load_cert_chain(f"{TLS_DIR}/localhost.pem")
+    server = await aiohttp_server(app, ssl=context)
+    yield str(server.make_url("/data"))
+    for credentials in HttpGetter._credentials_registry.values():
+        if credentials._aiohttp_session is not None:
+            await credentials._aiohttp_session.close()
+
+
+class TestHttpGetterTls:
+    async def test_untrusted_server_fails(self, https_url):
+        getter = GetterFactory.from_string(https_url)
+        with pytest.raises(RefreshableGetterError, match="CERTIFICATE_VERIFY_FAILED"):
+            await getter.get_json()
+
+    async def test_certificate_error_is_not_retried(self, https_url):
+        getter = GetterFactory.from_string(https_url)
+        session = await getter._get_aiohttp_session()
+        with mock.patch.object(session, "get", wraps=session.get) as get:
+            with pytest.raises(RefreshableGetterError):
+                await getter.get_json()
+        assert get.call_count == 1
+
+    @mock_env({ENV_NAME_LOGPREP_TRUST_PUBLIC_CAS: "true"})
+    async def test_public_cas_do_not_trust_private_ca(self, https_url):
+        getter = GetterFactory.from_string(https_url)
+        with pytest.raises(RefreshableGetterError, match="CERTIFICATE_VERIFY_FAILED"):
+            await getter.get_json()
+
+    async def test_requests_ca_bundle_is_trusted(self, https_url):
+        with mock_env({"REQUESTS_CA_BUNDLE": f"{TLS_DIR}/ca.crt"}):
+            getter = GetterFactory.from_string(https_url)
+            assert await getter.get_json() == {"key": "value"}
+
+    async def test_missing_ca_cert_is_reported_as_tls_error(self, https_url, tmp_path):
+        target = https_url.removesuffix("/data")
+        credentials_file = tmp_path / "credentials.yml"
+        credentials_file.write_text(f'getter:\n  "{target}":\n    ca_cert: /missing.pem\n')
+        with mock_env({ENV_NAME_LOGPREP_CREDENTIALS_FILE: str(credentials_file)}):
+            getter = GetterFactory.from_string(https_url)
+            with pytest.raises(RefreshableGetterError, match="Invalid TLS configuration"):
+                await getter.get_json()
+
+    async def test_only_tls_configuration_errors_are_wrapped(self, https_url):
+        getter = GetterFactory.from_string(https_url)
+        with mock.patch.object(
+            Credentials, "get_aiohttp_session", side_effect=ValueError("invalid token response")
+        ):
+            with pytest.raises(ValueError, match="invalid token response"):
+                await getter.get_json()
+
+    async def test_ca_cert_from_credentials_file_is_trusted(self, https_url, tmp_path):
+        target = https_url.removesuffix("/data")
+        credentials_file = tmp_path / "credentials.yml"
+        credentials_file.write_text(f'getter:\n  "{target}":\n    ca_cert: {TLS_DIR}/ca.crt\n')
+        with mock_env({ENV_NAME_LOGPREP_CREDENTIALS_FILE: str(credentials_file)}):
+            getter = GetterFactory.from_string(https_url)
+            assert await getter.get_json() == {"key": "value"}
 
 
 class TestHttpGetter:

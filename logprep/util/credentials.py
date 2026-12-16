@@ -13,6 +13,12 @@ filled with the correct values that correspond to the method you want to use.
     :caption: Example for credentials file
 
     getter:
+        "https://target.url":
+            # example for an unauthenticated target with a dedicated ca cert
+            ca_cert: <path/to/ca/cert>
+        "https://public.target.url":
+            # example for an unauthenticated target and trusting public CAs
+            trust_public_cas: true
         "http://target.url":
             # example for token given directly via file
             token_file: <path/to/token/file> # won't be refreshed if expired
@@ -35,8 +41,9 @@ filled with the correct values that correspond to the method you want to use.
             endpoint: <endpoint>
             username: <username>
             password_file: <path/to/password/file>
-            client_id: <client_id> # optional if required
-            client_secret_file: <path/to/secret/file> # optional if require
+            client_id: <client_id> # optional, only together with client_secret
+            client_secret_file: <path/to/secret/file> # optional, only together with client_id
+            timeout: <seconds> # optional, defaults to 1
         "http://target.url":
             # example for OAuth2 Resource Owner Password Credentials Grant for a
             # public not confidential client
@@ -56,7 +63,7 @@ filled with the correct values that correspond to the method you want to use.
         "http://target.url":
             # example for Basic Authentication with inline password
             username: <username>
-            password: <plaintext password> # will be overwritten if 'password_file' is given
+            password: <plaintext password>
         "http://target.url":
             # example for mTLS authentication
             client_key: <path/to/client/key/file>
@@ -76,6 +83,32 @@ filled with the correct values that correspond to the method you want to use.
           password: <password>
 
 
+TLS Verification:
+^^^^^^^^^^^^^^^^^
+
+Logprep never trusts the system CA store for getters and oauth endpoints.
+Trusted CA sources are:
+
+* :code:`ca_cert` (file or directory) of the first matching :code:`getter` entry,
+  else :code:`REQUESTS_CA_BUNDLE`, else :code:`CURL_CA_BUNDLE` (file or directory)
+* plus the public CAs bundled with certifi, unless disabled
+
+The :code:`ca_cert` of an entry also applies to the token endpoint of its oauth credentials.
+
+Public CAs are enabled by default.
+Set :code:`LOGPREP_TRUST_PUBLIC_CAS=false` to disable them for all targets,
+or :code:`trust_public_cas=true/false` in a :code:`getter` entry to
+configure them for that specific target and its token endpoint only.
+
+Input endpoints only support basic authentication with :code:`username` and
+:code:`password` (or :code:`password_file`).
+
+Note on non-ng vs ng:
+Public CAs are only controlled for ng components.
+Non-ng requests sessions use :code:`ca_cert` instead of the default bundle
+and otherwise keep using certifi.
+Clients with their own TLS settings, e.g. opensearch, S3 or Kafka, are not affected.
+
 Options for the credentials file are:
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -83,13 +116,16 @@ Options for the credentials file are:
    :members: username, password
    :no-index:
 .. autoclass:: logprep.util.credentials.OAuth2ClientFlowCredentials
-   :members: endpoint, client_id, client_secret
+   :members: endpoint, client_id, client_secret, timeout
    :no-index:
 .. autoclass:: logprep.util.credentials.OAuth2PasswordFlowCredentials
-   :members: endpoint, client_id, client_secret, username, password
+   :members: endpoint, client_id, client_secret, username, password, timeout
    :no-index:
 .. autoclass:: logprep.util.credentials.MTLSCredentials
-   :members: client_key, cert, ca_cert
+   :members: client_key, cert
+   :no-index:
+.. autoclass:: logprep.util.credentials.Credentials
+   :members: ca_cert, trust_public_cas
    :no-index:
 
 Authentication Process:
@@ -103,11 +139,14 @@ import json
 import logging
 import ssl
 from base64 import b64encode
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any, Final
 from urllib.parse import urlparse
 
 import aiohttp
+import attrs
 import requests
 from attrs import define, field, validators
 from requests import HTTPError, Session
@@ -119,6 +158,7 @@ from urllib3 import Retry
 from logprep.factory_error import InvalidConfigurationError
 from logprep.util.defaults import ENV_NAME_LOGPREP_CREDENTIALS_FILE
 from logprep.util.environ import ENV_VARS
+from logprep.util.tls import TlsConfigurationError, create_ssl_context
 
 yaml = YAML(typ="safe", pure=True)
 
@@ -165,39 +205,54 @@ class CredentialsFactory:
         return credentials
 
     @classmethod
-    def from_endpoint(cls, target_endpoint: str) -> "list[Credentials] | Credentials | None":
-        """Factory method to create a credentials object based on the credentials stored in the
-        environment variable :code:`LOGPREP_CREDENTIALS_FILE`.
-        Based on these credentials the expected authentication method is chosen and represented
-        by the corresponding credentials object.
+    def from_endpoint(cls, target_endpoint: str) -> "Sequence[EndpointCredentials] | None":
+        """Read the basic authentication credentials an input endpoint accepts from the
+        credentials file in environment variable :code:`LOGPREP_CREDENTIALS_FILE`.
 
         Parameters
         ----------
         target_endpoint : str
-           get authentication parameters for given target_endpoint
+           path of the input endpoint
 
         Returns
         -------
-        credentials: Credentials
-            Credentials object representing the correct authorization method
-
+        credentials: Sequence[EndpointCredentials] | None
+            accepted credentials; None if the endpoint requires no authentication
         """
         credentials_file_path = ENV_VARS.get(ENV_NAME_LOGPREP_CREDENTIALS_FILE)
         if credentials_file_path is None:
             return None
         credentials_file: CredentialsFileSchema = cls.get_content(Path(credentials_file_path))
-        endpoint_credentials = credentials_file.input.get("endpoints")
-        if endpoint_credentials is None:
-            return None
-        credential_mapping: list | dict | None = endpoint_credentials.get(target_endpoint)
+        credential_mapping = credentials_file.input.get("endpoints", {}).get(target_endpoint)
+        mappings = (
+            credential_mapping if isinstance(credential_mapping, list) else [credential_mapping]
+        )
+        credentials = [
+            cls._endpoint_credentials(target_endpoint, mapping) for mapping in mappings if mapping
+        ]
+        return credentials or None
 
-        credentials: list[Credentials] | Credentials | None = None
-        if isinstance(credential_mapping, dict):
-            credentials = cls.from_dict(credential_mapping)
-        elif isinstance(credential_mapping, list):
-            credentials = cls.from_list(credential_mapping)
-
-        return credentials
+    @classmethod
+    def _endpoint_credentials(
+        cls, target_endpoint: str, credential_mapping: Any
+    ) -> "EndpointCredentials":
+        if not isinstance(credential_mapping, dict):
+            raise InvalidConfigurationError(
+                f"Invalid credentials for input endpoint '{target_endpoint}': {credential_mapping}"
+            )
+        if unsupported := credential_mapping.keys() - {"username", "password", "password_file"}:
+            raise InvalidConfigurationError(
+                f"Unsupported options {sorted(map(str, unsupported))} "
+                f"for input endpoint '{target_endpoint}'"
+            )
+        mapping = dict(credential_mapping)
+        cls._resolve_secret_content(mapping)
+        try:
+            return EndpointCredentials(**mapping)
+        except TypeError as error:
+            raise InvalidConfigurationError(
+                f"Invalid credentials for input endpoint '{target_endpoint}': {error}"
+            ) from error
 
     @staticmethod
     def get_content(file_path: Path) -> "CredentialsFileSchema":
@@ -236,40 +291,36 @@ class CredentialsFactory:
             ) from error
 
     @staticmethod
-    def _resolve_secret_content(credential_mapping: dict):
+    def _resolve_secret_content(credential_mapping: dict[str, Any]) -> None:
         """gets content from given secret_file in credentials file and updates
         credentials_mapping with this content.
 
         This file should only contain the content of the given secret e.g. the client secret.
+        Giving a secret and its file is rejected before any file is read.
 
         Parameters
         ----------
         credentials_mapping : dict
             content from given credentials mapping
         """
-        secret_content = {
-            credential_type.removesuffix("_file"): Path(credential_content).read_text(
-                encoding="utf-8"
+        secret_files = {
+            key.removesuffix("_file"): value
+            for key, value in credential_mapping.items()
+            if key.endswith("_file")
+        }
+        if duplicates := secret_files.keys() & credential_mapping.keys():
+            raise InvalidConfigurationError(
+                f"Both secret and secret file given for {sorted(duplicates)}"
             )
-            for credential_type, credential_content in credential_mapping.items()
-            if "_file" in credential_type
+        secret_content = {
+            key: Path(path).read_text(encoding="utf-8") for key, path in secret_files.items()
         }
         for credential_type in secret_content:
             credential_mapping.pop(f"{credential_type}_file")
         credential_mapping.update(secret_content)
 
     @classmethod
-    def from_list(cls, credential_mapping: list[dict | None]) -> "list[Credentials] | None":
-        creds: list[Credentials] = []
-        for credential in credential_mapping:
-            cred = cls.from_dict(credential)
-            if isinstance(cred, Credentials):
-                creds.append(cred)
-
-        return creds if len(creds) > 0 else None
-
-    @classmethod
-    def from_dict(cls, credential_mapping: dict | None) -> "Credentials | None":
+    def from_dict(cls, credential_mapping: dict[str, Any] | None) -> "Credentials | None":
         """matches the given credentials of the credentials mapping
         with the expected credential object"""
         if credential_mapping:
@@ -280,10 +331,17 @@ class CredentialsFactory:
             raise InvalidConfigurationError(
                 f"Wrong type in given credentials file on argument: {error.args[0]}"
             ) from error
+        except ValueError as error:
+            raise InvalidConfigurationError(
+                f"Invalid value in given credentials file: {error}"
+            ) from error
 
     @classmethod
-    def _match_credentials(cls, credential_mapping: dict | None) -> "Credentials | None":
+    def _match_credentials(cls, credential_mapping: dict[str, Any] | None) -> "Credentials | None":
         """matches the given credentials of a given mapping to the expected credential object
+
+        The first type in :code:`CREDENTIALS_PRIORITY` whose required init fields are all given
+        is chosen. Given keys that are no init field of the chosen type are ignored with a warning.
 
         Parameters
         ----------
@@ -295,112 +353,21 @@ class CredentialsFactory:
         Credentials
            expected credentials object representing the correct authentication method
         """
-        credentials: "Credentials | None" = None
-        match credential_mapping:
-            case {"token": token, **extra_params}:
-                if extra_params:
+        credential_mapping = credential_mapping or {}
+        for credentials_class in CREDENTIALS_PRIORITY:
+            fields = {f.alias: f for f in attrs.fields(credentials_class) if f.init}
+            required = {name for name, f in fields.items() if f.default is attrs.NOTHING}
+            given = fields.keys() & credential_mapping.keys()
+            if given and required <= given:
+                if extra_params := credential_mapping.keys() - given:
                     cls._logger.warning(
-                        "Other parameters were given: %s but OAuth token authorization was chosen",
-                        extra_params.keys(),
+                        "Other parameters were given: %s but %s was chosen",
+                        sorted(map(str, extra_params)),
+                        credentials_class.__name__,
                     )
-                credentials = OAuth2TokenCredentials(**{"token": token})
-            case {
-                "client_key": client_key,
-                "cert": cert,
-                "ca_cert": ca_cert,
-                **extra_params,
-            }:
-                if extra_params:
-                    cls._logger.warning(
-                        "Other parameters were given: %s but mTLS authorization was chosen",
-                        extra_params.keys(),
-                    )
-                kwargs = {"client_key": client_key, "cert": cert, "ca_cert": ca_cert}
-                credentials = MTLSCredentials(**kwargs)
-            case {
-                "client_key": client_key,
-                "cert": cert,
-                **extra_params,
-            }:
-                if extra_params:
-                    cls._logger.warning(
-                        "Other parameters were given: %s but mTLS authorization was chosen",
-                        extra_params.keys(),
-                    )
-                kwargs = {"client_key": client_key, "cert": cert}
-                credentials = MTLSCredentials(**kwargs)
-            case {
-                "endpoint": endpoint,
-                "client_id": client_id,
-                "client_secret": client_secret,
-                "username": username,
-                "password": password,
-                **extra_params,
-            }:
-                if extra_params:
-                    cls._logger.warning(
-                        "Other parameters were given: %s but"
-                        "OAuth password authorization for confidential clients was chosen",
-                        extra_params.keys(),
-                    )
-                kwargs = {
-                    "endpoint": endpoint,
-                    "client_id": client_id,
-                    "client_secret": client_secret,
-                    "username": username,
-                    "password": password,
-                }
-                credentials = OAuth2PasswordFlowCredentials(**kwargs)
-            case {
-                "endpoint": endpoint,
-                "client_id": client_id,
-                "client_secret": client_secret,
-                **extra_params,
-            }:
-                if extra_params:
-                    cls._logger.warning(
-                        "Other parameters were given: %s but OAuth client authorization was chosen",
-                        extra_params.keys(),
-                    )
-                kwargs = {
-                    "endpoint": endpoint,
-                    "client_id": client_id,
-                    "client_secret": client_secret,
-                }
-                credentials = OAuth2ClientFlowCredentials(**kwargs)
-            case {
-                "endpoint": endpoint,
-                "username": username,
-                "password": password,
-                **extra_params,
-            }:
-                if extra_params:
-                    cls._logger.warning(
-                        "Other parameters were given: %s but"
-                        "OAuth password authorization was chosen",
-                        extra_params.keys(),
-                    )
-                kwargs = {
-                    "endpoint": endpoint,
-                    "username": username,
-                    "password": password,
-                }
-                credentials = OAuth2PasswordFlowCredentials(**kwargs)
-            case {"username": username, "password": password, **extra_params}:
-                if extra_params:
-                    cls._logger.warning(
-                        "Other parameters were given but Basic authentication was chosen: %s",
-                        extra_params.keys(),
-                    )
-                kwargs = {
-                    "username": username,
-                    "password": password,
-                }
-                credentials = BasicAuthCredentials(**kwargs)
-            case _:
-                cls._logger.warning("No matching credentials authentication could be found.")
-                credentials = None
-        return credentials
+                return credentials_class(**{key: credential_mapping[key] for key in given})
+        cls._logger.warning("No matching credentials authentication could be found.")
+        return None
 
 
 @define(kw_only=True)
@@ -444,16 +411,19 @@ class Credentials:
 
     _logger = logging.getLogger("Credentials")
 
-    _session: Session | None = field(
-        validator=validators.instance_of((Session, type(None))), default=None
-    )
+    _session: Session | None = field(default=None, init=False, repr=False)
+    _aiohttp_session: aiohttp.ClientSession | None = field(default=None, init=False, repr=False)
 
-    _aiohttp_session: aiohttp.ClientSession | None = field(
-        validator=validators.instance_of((aiohttp.ClientSession, type(None))),
-        default=None,
-        init=False,
-        repr=False,
+    ca_cert: str | None = field(validator=validators.instance_of((str, type(None))), default=None)
+    """path to a CA file or directory trusted for this target instead of the default bundle"""
+
+    trust_public_cas: bool | None = field(
+        validator=validators.instance_of((bool, type(None))), default=None
     )
+    """additionally trust public CAs for this target; defaults to LOGPREP_TRUST_PUBLIC_CAS"""
+
+    def _create_ssl_context(self) -> ssl.SSLContext:
+        return create_ssl_context(self.ca_cert, self.trust_public_cas)
 
     @staticmethod
     def get_retry_config() -> Retry:
@@ -470,12 +440,15 @@ class Credentials:
             retries = self.get_retry_config()
             self._session.mount("https://", HTTPAdapter(max_retries=retries))
             self._session.mount("http://", HTTPAdapter(max_retries=retries))
+            if self.ca_cert:
+                self._session.verify = self.ca_cert
         return self._session
 
     async def get_aiohttp_session(self) -> aiohttp.ClientSession:
         """Return the shared aiohttp session."""
         if self._aiohttp_session is None or self._aiohttp_session.closed:
-            self._aiohttp_session = aiohttp.ClientSession(trust_env=True)
+            connector = aiohttp.TCPConnector(ssl=self._create_ssl_context())
+            self._aiohttp_session = aiohttp.ClientSession(connector=connector, trust_env=True)
 
         return self._aiohttp_session
 
@@ -632,6 +605,11 @@ class OAuth2PasswordFlowCredentials(Credentials):
         init=False,
         repr=False,
     )
+
+    @client_secret.validator
+    def _validate_client_pair(self, _: "attrs.Attribute[str | None]", value: str | None) -> None:
+        if bool(self.client_id) != bool(value):
+            raise ValueError("client_id and client_secret must be given together")
 
     def get_session(self) -> Session:
         session = super().get_session()
@@ -875,30 +853,52 @@ class MTLSCredentials(Credentials):
     """path to the client key"""
     cert: str = field(validator=validators.instance_of(str))
     """path to the client certificate"""
-    ca_cert: str | None = field(validator=validators.instance_of((str, type(None))), default=None)
-    """path to a certification authority certificate"""
 
     def get_session(self):
         session = super().get_session()
         if session.cert is None:
             cert = (self.cert, self.client_key)
             session.cert = cert
-            if self.ca_cert:
-                session.verify = self.ca_cert
 
         return session
 
     async def get_aiohttp_session(self) -> aiohttp.ClientSession:
         """Return the shared aiohttp session configured for mTLS authentication"""
         if self._aiohttp_session is None or self._aiohttp_session.closed:
-            ssl_context = ssl.create_default_context(cafile=self.ca_cert)
-            ssl_context.load_cert_chain(
-                certfile=self.cert,
-                keyfile=self.client_key,
-            )
+            ssl_context = self._create_ssl_context()
+            try:
+                ssl_context.load_cert_chain(certfile=self.cert, keyfile=self.client_key)
+            except OSError as error:
+                raise TlsConfigurationError(f"Invalid client certificate: {error}") from error
             connector = aiohttp.TCPConnector(ssl=ssl_context)
             self._aiohttp_session = aiohttp.ClientSession(
                 connector=connector,
                 trust_env=True,
             )
         return self._aiohttp_session
+
+
+@define(kw_only=True)
+class EndpointCredentials:
+    """Basic authentication credentials accepted by an input endpoint"""
+
+    username: str = field(validator=validators.instance_of(str))
+    """The username for the basic authentication"""
+    password: str = field(validator=validators.instance_of(str), repr=False)
+    """The password for the basic authentication"""
+
+    @property
+    def basicauth_b64(self) -> str:
+        """value of the basic authorization header for these credentials"""
+        return b64encode(f"{self.username}:{self.password}".encode("utf-8")).decode("utf-8")
+
+
+CREDENTIALS_PRIORITY: Final[Sequence[type[Credentials]]] = (
+    OAuth2TokenCredentials,
+    MTLSCredentials,
+    OAuth2PasswordFlowCredentials,
+    OAuth2ClientFlowCredentials,
+    BasicAuthCredentials,
+    Credentials,
+)
+"""Credential types in matching order; the first one whose required fields are given wins"""

@@ -28,7 +28,7 @@ from logprep.ng.util.workflow.worker import SizeLimitedQueue
 from logprep.util.defaults import ENV_NAME_LOGPREP_CREDENTIALS_FILE
 from logprep.util.helper import FieldValue, reduce_field_value
 from tests.unit.ng.connector.base import BaseInputTestCase
-from tests.utils import mock_env
+from tests.utils import File, mock_env
 
 
 @pytest.fixture(name="credentials_file_path")
@@ -61,8 +61,8 @@ input:
 MODULE = HttpInput.__module__
 
 
-@pytest.fixture
-def health_server(aiohttp_server):
+@pytest.fixture(name="health_server")
+def fixture_health_server(aiohttp_server):
     @asynccontextmanager
     async def make_server(instance, endpoint_responses: dict[str, int | Exception]):
         async def handler(request: web.Request) -> web.Response:
@@ -428,6 +428,18 @@ class TestHttpConnector(BaseInputTestCase[HttpInput]):
             async with testing.ASGIConductor(new_connector.app, headers=headers) as client:
                 resp = await client.post("/auth-json-file", body=json.dumps(data))
                 assert resp.status_code == 401
+
+    async def test_endpoint_with_tls_options_is_rejected(self, provision_context):
+        provision_context(
+            File(
+                path="credentials.yml",
+                json={"input": {"endpoints": {"/auth-json-file": {"ca_cert": "ca.pem"}}}},
+            )
+        )
+        with mock_env({ENV_NAME_LOGPREP_CREDENTIALS_FILE: "credentials.yml"}):
+            new_connector = self._create_test_instance()
+            with pytest.raises(InvalidConfigurationError, match="ca_cert"):
+                await new_connector.setup()
 
     async def test_endpoint_returns_200_on_correct_authorization_with_password_from_file(
         self, credentials_file_path

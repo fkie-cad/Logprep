@@ -15,6 +15,14 @@ to trigger external systems by and with event field values.
    :code:`Authorization`-Header or a corresponding authentication with a username and password, via
    :code:`auth`.
 
+TLS Verification
+^^^^^^^^^^^^^^^^
+
+Trusted are the CAs from :code:`REQUESTS_CA_BUNDLE`, else :code:`CURL_CA_BUNDLE`.
+The system CA store is only trusted if one of them points to its bundle file.
+Public CAs are trusted unless :code:`LOGPREP_TRUST_PUBLIC_CAS=false` is set.
+Client certificates given in rules are loaded on setup, so invalid ones fail the setup.
+
 Processor Configuration
 ^^^^^^^^^^^^^^^^^^^^^^^
 ..  code-block:: yaml
@@ -34,10 +42,12 @@ Processor Configuration
 .. automodule:: logprep.processor.requester.rule
 """
 
+import functools
 import json
 import ssl
 import typing
 from dataclasses import dataclass
+from typing import Any
 from urllib.parse import urlparse
 
 import aiohttp
@@ -53,6 +63,7 @@ from logprep.util.helper import (
     get_source_fields_dict,
     transform_field_value,
 )
+from logprep.util.tls import TlsConfigurationError, create_ssl_context
 
 TEMPLATE_KWARGS = ("url", "json", "data", "params")
 
@@ -79,9 +90,16 @@ class Requester(FieldManager):
         previous_session = self._session
 
         self._session = aiohttp.ClientSession(
+            connector=aiohttp.TCPConnector(ssl=create_ssl_context()),
             timeout=aiohttp.ClientTimeout(total=None),
             trust_env=True,
         )
+
+        self._ssl_option_cached = functools.lru_cache(maxsize=128)(self._ssl_option)
+        for rule in self.rules:
+            # load client certificates of all rules now to fail early and to fill the cache
+            rule_kwargs = typing.cast(RequesterRule, rule).kwargs.copy()
+            self._convert_ssl(rule_kwargs)
 
         if previous_session is not None and not previous_session.closed:
             await previous_session.close()
@@ -171,15 +189,14 @@ class Requester(FieldManager):
             self._handle_warning_error(event, rule, error)
         return None
 
-    @classmethod
-    def _prepare_request_kwargs(cls, kwargs: dict) -> dict:
+    def _prepare_request_kwargs(self, kwargs: dict[str, Any]) -> dict[str, Any]:
         """Convert requests-compatible kwargs to aiohttp kwargs."""
         kwargs = kwargs.copy()
 
-        cls._convert_auth(kwargs)
-        cls._convert_timeout(kwargs)
-        cls._convert_proxies(kwargs)
-        cls._convert_ssl(kwargs)
+        self._convert_auth(kwargs)
+        self._convert_timeout(kwargs)
+        self._convert_proxies(kwargs)
+        self._convert_ssl(kwargs)
 
         return kwargs
 
@@ -252,39 +269,37 @@ class Requester(FieldManager):
             return f"http://{proxy}"
         return proxy
 
-    @staticmethod
-    def _convert_ssl(kwargs: dict) -> None:
+    def _convert_ssl(self, kwargs: dict[str, Any]) -> None:
         """Convert requests SSL options to aiohttp SSL configuration."""
-        verify: bool | str = kwargs.pop("verify", True)
-        cert: str | tuple[str, str] | None = kwargs.pop("cert", None)
+        ssl_option = self._ssl_option_cached(kwargs.pop("verify", True), kwargs.pop("cert", None))
+        if ssl_option is not None:
+            kwargs["ssl"] = ssl_option
 
+    @staticmethod
+    def _ssl_option(
+        verify: bool | str, cert: str | tuple[str, str] | None
+    ) -> ssl.SSLContext | bool | None:
+        """aiohttp :code:`ssl` option for requests-style options; :code:`None` keeps the
+        session default"""
         if verify is True and cert is None:
-            return
-
+            return None
         if verify is False and cert is None:
-            kwargs["ssl"] = False
-            return
+            return False
 
-        if isinstance(verify, str):
-            ssl_context = ssl.create_default_context(cafile=verify)
-        else:
-            ssl_context = ssl.create_default_context()
+        ssl_context = create_ssl_context(verify if isinstance(verify, str) else None)
 
         if verify is False:
             ssl_context.check_hostname = False
             ssl_context.verify_mode = ssl.CERT_NONE
 
         if cert:
-            if isinstance(cert, tuple):
-                cert_file, key_file = cert
-                ssl_context.load_cert_chain(
-                    certfile=cert_file,
-                    keyfile=key_file,
-                )
-            else:
-                ssl_context.load_cert_chain(certfile=cert)
+            cert_file, key_file = cert if isinstance(cert, tuple) else (cert, None)
+            try:
+                ssl_context.load_cert_chain(certfile=cert_file, keyfile=key_file)
+            except OSError as error:
+                raise TlsConfigurationError(f"Invalid client certificate: {error}") from error
 
-        kwargs["ssl"] = ssl_context
+        return ssl_context
 
     @staticmethod
     def _get_result(response: RequesterResponse) -> FieldValue:

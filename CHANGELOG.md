@@ -7,8 +7,15 @@
 * ng: enable idempotence in `confluentkafka_output` by default, which requires `acks` to be `all`
 * ng: accept only string values in `kafka_config` of `confluentkafka_output`
 * ng: reject callbacks and settings controlled by logprep in `kafka_config` of `confluentkafka_*`
+* credentials: input endpoints only accept `username` with `password` or `password_file`
+* ng: `requester` fails on setup for rules with invalid client certificates
+* credentials: reject a secret given together with its `*_file` variant
+* credentials: require `client_id` and `client_secret` together for oauth password flow
 
 ### Features
+* credentials: accept optional `ca_cert` and `trust_public_cas` per `getter` entry in the credentials file
+* ng: allow disabling public CAs in http getters and `requester` with `LOGPREP_TRUST_PUBLIC_CAS=false`
+* credentials: `timeout` of oauth credentials can be set in the credentials file
 * ng: add `enable_idempotence` and `use_event_id_as_key` to `confluentkafka_output`
 
 ### Improvements
@@ -32,6 +39,7 @@
 * ng: default `client.id` of `confluentkafka_output` to `POD_NAME`, else the host's FQDN
 
 ### Bugfix
+* ng: honor `REQUESTS_CA_BUNDLE`/`CURL_CA_BUNDLE` for TLS verification in aiohttp sessions and `requester`
 * pre_detector: both matching of compressed and uncompressed IPv6 IPs in `ip_alerter` does now work
 * pre_detector: matching of IPv4-mapped IPv6 IPs in `ip_alerter` does now work
 * pre_detector: failed matching of a single IP does no longer cause networks to automatically not match in `ip_alerter`
