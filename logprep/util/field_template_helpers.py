@@ -1,11 +1,11 @@
 import inspect
 from collections.abc import Callable, ItemsView, Mapping, ValuesView
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final, Literal, TypeAlias
+from typing import TYPE_CHECKING, Final, TypeAlias
 
 from attr import Factory, define, field
 
-from logprep.util.helper import MISSING, FieldValue, Missing
+from logprep.util.helper import MISSING, FieldValue, Missing, get_dotted_field_list
 
 if TYPE_CHECKING:
     from logprep.processor.base.rule import Rule
@@ -105,6 +105,13 @@ def concat(*values: str) -> str:
     return "".join(values)
 
 
+def dotted_field(value: str) -> list[FieldValue]:
+    """Split dot notation into field names, honoring backslash escapes."""
+    if not isinstance(value, str):
+        raise TypeError(f"expected a string, got {type(value).__name__}")
+    return list(get_dotted_field_list(value))  # copy as the function is cached
+
+
 def default(value: FieldValue | Missing, fallback: FieldValue = None) -> FieldValue:
     """Return ``fallback`` if ``value`` is missing."""
     if value is MISSING:
@@ -114,6 +121,8 @@ def default(value: FieldValue | Missing, fallback: FieldValue = None) -> FieldVa
 
 DEFAULT_FUNCTIONS: Final[Mapping[str, Function]] = MappingProxyType(
     {
+        # pylint: disable=unnecessary-lambda
+        # lambda used on purpose to restrict further unsupported parameters
         "str": Function(lambda x: str(x), can_borrow_input=True, foldable=True),
         "int": Function(lambda x: int(x), can_borrow_input=True, foldable=True),
         "float": Function(lambda x: float(x), can_borrow_input=True, foldable=True),
@@ -123,7 +132,9 @@ DEFAULT_FUNCTIONS: Final[Mapping[str, Function]] = MappingProxyType(
         "join": Function(
             lambda values, separator: separator.join(values), can_borrow_input=True, foldable=True
         ),
+        # pylint: enable=unnecessary-lambda
         "concat": Function(concat, can_borrow_input=True, foldable=True),
+        "dotted_field": Function(dotted_field, can_borrow_input=True, foldable=True),
         "default": Function(
             default,
             can_borrow_input=False,

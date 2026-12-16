@@ -486,9 +486,9 @@ def has_dotted_field(
 
 @lru_cache(maxsize=100000)
 def get_dotted_field_list(dotted_field: str) -> Sequence[str]:
-    """Make lookup of dotted field in the dotted_field_lookup_table and ensures
-    it is added if not found. Additionally, the string will be interned for faster
-    followup lookups.
+    """Split a dotted field into field names, honoring backslash escapes.
+
+    Results are cached and shared between callers: never mutate them.
 
     Parameters
     ----------
@@ -498,7 +498,7 @@ def get_dotted_field_list(dotted_field: str) -> Sequence[str]:
     Returns
     -------
     Sequence[str]
-        a readonly sequence keys for dictionary iteration
+        the field names, in order
     """
     if dotted_field.find("\\") == -1:
         return dotted_field.split(".")

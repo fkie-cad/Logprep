@@ -4,7 +4,7 @@ import re
 from collections.abc import Collection, Mapping
 from copy import deepcopy
 from enum import Enum, auto
-from typing import Final, TypeAlias, TypeVar, assert_never
+from typing import Final, TypeAlias, TypeVar, assert_never, cast
 
 from attr import field
 from attrs import define
@@ -16,7 +16,6 @@ from logprep.util.helper import (
     FieldValue,
     JsonObject,
     Missing,
-    get_dotted_field_list,
     get_field_value,
 )
 
@@ -589,6 +588,32 @@ class Call:
         return result
 
 
+def _resolved_key_path(key: FieldValue, error: type[LogprepException]) -> ReadonlyList[str]:
+    """Turn a resolved key into an output path; only lists create nesting."""
+    if isinstance(key, str):
+        return (key,)
+
+    if not isinstance(key, list):
+        raise error(
+            f"Mapping keys must resolve to strings or lists of strings, got {type(key).__name__}"
+        )
+    if not key:
+        raise error("Mapping keys must not resolve to an empty list")
+
+    multi_segment = len(key) > 1
+    for segment in key:
+        if not isinstance(segment, str):
+            raise error(
+                f"Mapping key lists must contain only strings, got {type(segment).__name__}"
+            )
+        if multi_segment and segment.isnumeric():
+            raise error(
+                "Numeric mapping path segment is not supported "
+                f"in a multi-segment path: {tuple(key)!r}"
+            )
+    return cast("ReadonlyList[str]", tuple(key))
+
+
 @define(frozen=True)
 class MappingOperation:
     """Build a dictionary from evaluated key and value operations."""
@@ -624,7 +649,7 @@ class MappingOperation:
                 remaining = key.segments[1:]
                 groups.setdefault(name, []).append((remaining, value))
 
-        prepared_entries: list[tuple[Operation, Operation]] = []
+        prepared_entries: list[tuple[KeyPath | Operation, Operation]] = []
         emitted_names: set[str] = set()
 
         # Preserve generated prefixes even when their children fold into constants.
@@ -661,13 +686,13 @@ class MappingOperation:
                 ]
                 prepared_value = MappingOperation._prepare_entries(child_entries, prefix=full_path)
 
-            prepared_entries.append((Constant(name), prepared_value))
+            prepared_entries.append((KeyPath((name,)), prepared_value))
 
         return MappingOperation._fold_entries(prepared_entries, generated_paths=generated_paths)
 
     @staticmethod
     def _fold_entries(
-        entries: list[tuple["Operation", "Operation"]],
+        entries: list[tuple["KeyPath | Operation", "Operation"]],
         *,
         generated_paths: frozenset[ReadonlyList[str]],
     ) -> "Constant | MappingOperation":
@@ -675,12 +700,9 @@ class MappingOperation:
         constant_entries: list[tuple[str, FieldValue]] = []
 
         for key, value in entries:
-            if isinstance(key, Constant):
-                if not isinstance(key.value, str):
-                    raise RuntimeError("Internal error: prepared mapping key must be a string")
-
-                if isinstance(value, Constant):
-                    constant_entries.append((key.value, value.value))
+            if isinstance(key, KeyPath) and isinstance(value, Constant):
+                # Prepared key paths hold exactly one name.
+                constant_entries.append((key.segments[0], value.value))
 
         if len(constant_entries) != len(entries):
             return MappingOperation(
@@ -704,11 +726,9 @@ class MappingOperation:
                 compiled_key = key
 
             if isinstance(compiled_key, Constant):
-                if not isinstance(compiled_key.value, str):
-                    raise FieldTemplateConfigError(
-                        f"Mapping keys must resolve to strings, got {type(compiled_key.value).__name__}"
-                    )
-                compiled_key = KeyPath(tuple(get_dotted_field_list(compiled_key.value)))
+                compiled_key = KeyPath(
+                    _resolved_key_path(compiled_key.value, FieldTemplateConfigError)
+                )
 
             if isinstance(compiled_key, KeyPath) and (
                 len(compiled_key.segments) > 1
@@ -740,29 +760,13 @@ class MappingOperation:
         containers: set[ReadonlyList[str]] = set()
 
         for key_op, value_op in self.entries:
-            if isinstance(key_op, KeyPath):
-                raise RuntimeError(
-                    "Internal error: uncompiled key path encountered during evaluation"
-                )
-
-            key = key_op.evaluate(runtime_context)
-            if not isinstance(key, str):
-                raise FieldTemplateEvaluationError(
-                    f"Mapping keys must resolve to strings, got {type(key).__name__}"
-                )
-
             path: ReadonlyList[str]
-            if isinstance(key_op, Constant):
-                # Compiled names are already parsed, preserve literal dots.
-                path = (key,)
+            if isinstance(key_op, KeyPath):
+                path = key_op.segments
             else:
-                path = tuple(get_dotted_field_list(key))
-
-                if len(path) > 1 and any(segment.isnumeric() for segment in path):
-                    raise FieldTemplateEvaluationError(
-                        f"Numeric mapping path segment is not supported "
-                        f"in a multi-segment path: {path!r}"
-                    )
+                path = _resolved_key_path(
+                    key_op.evaluate(runtime_context), FieldTemplateEvaluationError
+                )
 
             value = value_op.evaluate(runtime_context)
 
@@ -771,7 +775,7 @@ class MappingOperation:
                 containers,
                 path,
                 value,
-                generated=isinstance(key_op, Constant) and path in self.generated_paths,
+                generated=isinstance(key_op, KeyPath) and path in self.generated_paths,
             )
 
         return result
@@ -1321,18 +1325,20 @@ class FieldTemplate:
     ``str(add(source_event.id, 20))`` when both functions are registered.
 
     Default functions are ``str``, ``int``, ``float``, ``lower``, ``upper``,
-    ``strip``, ``join``, ``concat``, and ``default``. ``str`` accepts any field value,
-    including mappings, lists, and ``None``. ``int`` and ``float`` use Python
-    conversion rules. ``lower``, ``upper``, and ``strip`` operate on strings. ``join``
-    takes a sequence of strings followed by a separator,
-    and ``concat`` takes any number of string arguments. ``default(value, fallback)``
-    returns ``fallback``, ``None`` unless given, when the lookup passed directly as
-    ``value`` is missing. A present ``None`` is kept and ``fallback`` must exist.
-    Lookups nested inside other calls, such as ``${source_event.id | str | default}``,
-    still raise when missing. Defaulting a static lookup is resolved during
-    compilation and gives the same result for every evaluation. Conversion and type
-    errors are wrapped in ``FieldTemplateConfigError`` during constant folding
-    or ``FieldTemplateFunctionError`` during evaluation, preserving their cause.
+    ``strip``, ``join``, ``concat``, ``dotted_field``, and ``default``. ``str``
+    accepts any field value, including mappings, lists, and ``None``. ``int`` and
+    ``float`` use Python conversion rules. ``lower``, ``upper``, and ``strip``
+    operate on strings. ``join`` takes a sequence of strings followed by a
+    separator, and ``concat`` takes any number of string arguments.
+    ``dotted_field`` splits a string in dot notation into a list of field names.
+    ``default(value, fallback)`` returns ``fallback``, ``None`` unless given, when
+    the lookup passed directly as ``value`` is missing. A present ``None`` is kept
+    and ``fallback`` must exist. Lookups nested inside other calls, such as
+    ``${source_event.id | str | default}``, still raise when missing. Defaulting
+    a static lookup is resolved during compilation and gives the same result for
+    every evaluation. Conversion and type errors are wrapped in
+    ``FieldTemplateConfigError`` during constant folding or
+    ``FieldTemplateFunctionError`` during evaluation, preserving their cause.
 
     Passing ``functions`` to ``compile`` supplies the complete registry instead.
     Standalone calls require parentheses;
@@ -1352,18 +1358,22 @@ class FieldTemplate:
     interpolation is not supported.
 
     Mapping keys use the same template syntax as string values, including in
-    nested mappings and mappings inside lists. Keys must resolve to strings;
-    use an explicit conversion such as ``${source_event.id | str}`` for other
-    types. Literal dotted keys and keys resolved from expressions create nested
+    nested mappings and mappings inside lists. Literal dotted keys create nested
     mappings: ``{"event.test": "test"}`` produces ``{"event": {"test": "test"}}``.
+    Expression keys resolving to a string are a single verbatim field name;
+    those resolving to a non-empty list of strings are a path, e.g.
+    ``${source_event.path | dotted_field}``. This includes list fields of the
+    event: ``${source_event.tags}`` with ``["a", "b"]`` creates ``a.b``. Use an
+    explicit conversion such as ``${source_event.id | str}`` for other types.
     Shared path prefixes are combined, and fully static branches are folded.
     Numeric names are allowed as standalone mapping keys, including in explicit
     nested mappings. Multi-segment output paths containing numeric names, such
     as ``event.0`` or ``0.test``, are rejected even when the number is escaped.
     Escape a dot with a backslash to keep it within a literal field name; escape
     the dollar sign to use expression syntax as literal key text. Resolved
-    strings are not parsed again as templates. Runtime paths may share generated
-    containers, but cannot descend into or overwrite explicitly assigned values.
+    strings are neither parsed as templates nor as dotted paths. Runtime paths
+    may share generated containers, but cannot descend into or overwrite
+    explicitly assigned values.
 
     Static non-string keys and duplicate or overlapping known paths fail during
     compilation, including when values require runtime evaluation. For example,

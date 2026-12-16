@@ -90,17 +90,38 @@ For a source event with ``hostname: web-01``, this produces:
       name: web-01
       type: server
 
-Keys can also be whole expressions:
+Keys can also be whole expressions.
+A key resolving to a string is a single field name, used literally:
+dots and backslashes in the value carry no meaning.
 
 .. code-block:: yaml
 
-    '${source_event.output_field}': '${source_event.value}'
+    urls:
+      '${source_event.url}': '${source_event.status}'
+
+With ``url: https://example.com/a.html`` and ``status: 200``, the result is
+``{"urls": {"https://example.com/a.html": 200}}``.
+Use ``'${source_event.id | str}'`` if a numeric ID should become a key.
+
+A key resolving to a list of strings is a path.
+Use ``dotted_field`` to read a string in :doc:`dot notation <dot_notation>` as such a path:
+
+.. code-block:: yaml
+
+    '${source_event.output_field | dotted_field}': '${source_event.value}'
 
 With ``output_field: http.status`` and ``value: 200``, the result is
-``{"http": {"status": 200}}``. The resolved key must be a string. Use
-``'${source_event.id | str}'`` if a numeric ID should become a key.
-An escaped dot in a resolved key denotes a literal dot, just as it does in a
-literal template key.
+``{"http": {"status": 200}}``.
+An escaped dot denotes a literal dot, just as it does in a literal template key.
+A backslash escapes any following character, so ``\\`` yields a backslash.
+Backslashes before other characters are currently dropped:
+``C:\temp\x.y`` becomes ``["C:tempx", "y"]``.
+This handling of backslashes before characters other than dots and backslashes might change in a future release.
+Avoid ``dotted_field`` on values containing backslashes, such as Windows paths or registry keys.
+
+Any other list of strings used as a key is a path as well, e.g. a list field of the event:
+``'${source_event.tags}'`` with ``tags: ["a", "b"]`` produces ``{"a": {"b": ...}}``.
+Only use list values as keys if their content is trusted to define the output structure.
 
 Each output path must have a single assignment. Duplicate paths are errors;
 they do not overwrite earlier values. Assigning both a parent and a child path
@@ -232,6 +253,14 @@ Names are case-sensitive.
      - Concatenates any number of strings without a separator. All arguments
        must be strings. No arguments produces an empty string.
      - ``concat("web", "-", "01")`` → ``"web-01"``
+   * - ``dotted_field(value)``
+     - Splits a string in dot notation into a list of field names. A backslash
+       escapes the following character, so ``\.`` is a literal dot and ``\\``
+       a backslash. Backslashes before any other character are dropped; this
+       might change in a future release. Requires a string. Used as a mapping
+       key, the list becomes a nested output path.
+     - ``dotted_field("http.status")`` → ``["http", "status"]``;
+       ``dotted_field("a\\.b.c")`` → ``["a.b", "c"]``
    * - ``default(value, fallback=null)``
      - Returns ``value``, or ``fallback`` if the ``value`` field is missing.
        A present null value is returned unchanged. The fallback must exist.
@@ -240,8 +269,9 @@ Names are case-sensitive.
        ``"unknown"``
 
 For ``str``, ``int``, ``float``, ``lower``, ``upper``, and ``strip``, the single
-argument can also be named ``x``. ``join`` accepts ``values`` and ``separator``
-as keyword names, and ``default`` accepts ``value`` and ``fallback``.
+argument can also be named ``x``, and that of ``dotted_field`` ``value``.
+``join`` accepts ``values`` and ``separator`` as keyword names, and ``default``
+accepts ``value`` and ``fallback``.
 ``concat`` accepts positional arguments only.
 
 Convert explicitly when needed: ``'${source_event.id | str | lower}'``.
@@ -322,8 +352,8 @@ Current limits
 * Expressions must occupy an entire string. ``'Hello ${source_event.name}'`` is
   unsupported. Use ``'${concat("Hello ", source_event.name)}'`` instead.
 * Expressions cannot mix literal key segments with an expression, such as
-  ``'host.${source_event.name}'``. Use a whole expression returning the desired
-  path, for example ``'${concat("host.", source_event.name)}'``.
+  ``'host.${source_event.name}'``.
+  Use a nested YAML mapping ``host: {'${source_event.name}': ...}`` instead.
 * The expression language provides lookups and the functions supported by the
   processor. Arithmetic, comparisons, conditions, loops, comprehensions, method
   calls, and arbitrary Python expressions are unsupported.
@@ -353,7 +383,7 @@ This template:
     user.id: '${source_event.user.id | str}'
     user.name: '${source_event.user.name | strip | lower}'
     summary: '${concat("Tags: ", join(source_event.tags, ", "))}'
-    '${source_event.output_field}': '${source_event.action}'
+    '${source_event.output_field | dotted_field}': '${source_event.action}'
     categories:
       - security
       - '${source_event.tags.0}'
