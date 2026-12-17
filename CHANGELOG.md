@@ -1,5 +1,14 @@
 ## Upcoming Changes
 ### Breaking
+
+### Features
+
+### Improvements
+
+### Bugfix
+
+## 24.0.0
+### Breaking
 * pre_detector: no longer silently skip missing mapping files in `ip_alerter` on initialization, but raise exception instead
 * pre_detector: less validation when parsing addresses in `ip_alerter` due to changed parsing method
 * ng: `confluentkafka_output` retries until delivered by default; set `message.timeout.ms` to limit the delivery time
