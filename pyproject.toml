@@ -103,7 +103,7 @@ dev = [
 ]
 
 doc = [
-  "sphinx>=8.2.0,<9",
+  "sphinx>=9.0.4,<9.1", # 9.1+ requires python>=3.12, docs are built with python 3.11
   "sphinx_rtd_theme",
   "sphinxcontrib.datatemplates",
   "sphinx-design",

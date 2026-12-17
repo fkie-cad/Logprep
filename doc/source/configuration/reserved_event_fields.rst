@@ -1,6 +1,6 @@
 .. _reserved-event-fields:
 
-Reserved event fields
+Reserved Event Fields
 =====================
 
 ``@LOGPREP_EVENT_ID`` is reserved for internal event tracking. Incoming events must

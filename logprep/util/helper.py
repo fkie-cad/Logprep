@@ -19,11 +19,11 @@ from typing import (
     Sequence,
     TypeAlias,
     TypeVar,
-    Union,
     cast,
 )
 
 from attrs import Attribute
+from typing_extensions import TypeAliasType
 
 from logprep.processor.base.exceptions import FieldExistsWarning
 from logprep.util.defaults import DEFAULT_CONFIG_LOCATION
@@ -56,11 +56,14 @@ SKIP = Skip.SKIP  # pylint: disable=invalid-name
 
 VARIABLE_PATTERN = r"(?a:(?:\\.|[^.$\\{}])+(?:\.(?:\\.|[^.$\\{}])+)*)"
 
-FieldValue: TypeAlias = Union[
-    dict[str, "FieldValue"], list["FieldValue"], str, int, float, bool, None
-]
+FieldValue = TypeAliasType(
+    "FieldValue", "dict[str, FieldValue] | list[FieldValue] | str | int | float | bool | None"
+)
+"""A value of an event field: a string, number, boolean, ``None``, or a list or dictionary
+with string keys of such values, nested to any depth."""
 
-JsonObject: TypeAlias = dict[str, FieldValue]
+JsonObject = TypeAliasType("JsonObject", dict[str, FieldValue])
+"""A dictionary with string keys and :py:type:`FieldValue` values."""
 
 FieldRef: TypeAlias = str
 

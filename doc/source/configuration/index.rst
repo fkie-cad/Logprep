@@ -23,4 +23,5 @@ Configuration
    metrics
    yaml_tags
    dot_notation
+   field_values
    field_template
