@@ -5,6 +5,8 @@
 
 ### Improvements
 * docs: upgrade to sphinx 9.0 and port `hide_non_init_fields` extension to the new autodoc
+* docs: add a Field Values page and render `FieldValue` and `JsonObject` by name, linked to it
+* docs: use title case for the headings of the Reserved Event Fields and Field Templates pages
 
 ### Bugfix
 
