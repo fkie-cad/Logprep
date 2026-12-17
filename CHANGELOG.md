@@ -4,6 +4,7 @@
 ### Features
 
 ### Improvements
+* docs: upgrade to sphinx 9.0 and port `hide_non_init_fields` extension to the new autodoc
 
 ### Bugfix
 

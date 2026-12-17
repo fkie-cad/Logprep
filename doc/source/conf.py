@@ -20,7 +20,7 @@ from pathlib import Path
 
 from ruamel.yaml import YAML
 
-from tests.conftest import Endpoint, File
+from tests.conftest import File
 
 # If extensions (or modules to document with autodoc) are in another directory,
 # add these directories to sys.path here. If the directory is relative to the
@@ -32,8 +32,10 @@ sys.path.append(os.path.abspath("./custom_extensions"))
 # -- Handlers ----------------------------------------------------------------
 
 
-def skip_tests(app, what, name, obj, skip, options):
-    return "test_" in name or name.startswith("_")
+def skip_tests(_app, _what, name, _obj, _skip, _options):
+    if name.startswith("test_") or name.startswith("_"):
+        return True
+    return None  # None -> let autodoc decide
 
 
 def _folding_str_representer(dumper, data):
