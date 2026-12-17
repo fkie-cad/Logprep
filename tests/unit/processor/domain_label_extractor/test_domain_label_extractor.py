@@ -25,6 +25,23 @@ TEST_RULE = {
 example_test_cases = [
     pytest.param(
         TEST_RULE,
+        {
+            "url": {
+                "domain": "https://www.googleapis.com"  # /upload/drive/v3/files/8123s79a81273f.jpg|Referer=|userAgent=Mozilla/8.0 (Windows NT 10.0; Win64; x64; rv:157.0) Gecko/20100101 Firefox/155.0|bytes=17283"
+            }
+        },
+        {
+            "url": {
+                "domain": "https://www.googleapis.com",  # /upload/drive/v3/files/8123s79a81273f.jpg|Referer=|userAgent=Mozilla/8.0 (Windows NT 10.0; Win64; x64; rv:157.0) Gecko/20100101 Firefox/155.0|bytes=17283",
+                "registered_domain": "googleapis.com",
+                "top_level_domain": "com",
+                "subdomain": "www",
+            }
+        },
+        id="test",
+    ),
+    pytest.param(
+        TEST_RULE,
         {"url": {"domain": "https://url.full.domain.de/path/file?param=1"}},
         {
             "url": {
