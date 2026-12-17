@@ -1,11 +1,59 @@
-"""helper functions for URL extraction and validation.
-Code is inspired by django url validation:
+"""helper functions for URL splitting, extraction and validation.
+Code for extraction and validation is inspired by django url validation:
 https://docs.djangoproject.com/en/4.1/_modules/django/core/validators/
 """
 
 import re
 from pathlib import Path
 from urllib.parse import urlsplit
+
+from attrs import define
+
+URI_PATTERN = re.compile(
+    r"(?:(?P<scheme>[^:/?#]+):)?"
+    r"(?://(?P<authority>[^/?#]*))?"
+    r"(?P<path>[^?#]*)"
+    r"(?:\?(?P<query>[^#]*))?"
+    r"(?:#(?P<fragment>.*))?",
+    re.DOTALL,
+)
+"""
+Pattern for parsing (not validating) RFC 3986 URIs;
+see also https://www.rfc-editor.org/info/rfc3986/#appendix-B
+"""
+
+SCHEME_PATTERN = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*")
+"""
+Pattern for validating an RFC 3986 URI scheme;
+see also https://www.rfc-editor.org/info/rfc3986/#section-3.1
+"""
+
+SCHEME_PREFIX_PATTERN = re.compile(rf"{SCHEME_PATTERN.pattern}://")
+"""Valid scheme followed by an authority (:code:`scheme://`)"""
+
+
+@define(frozen=True)
+class UriComponents:
+    """Components of a URI, :code:`None` if absent"""
+
+    scheme: str | None
+    authority: str | None
+    path: str
+    query: str | None
+    fragment: str | None
+
+
+def split_uri(uri: str) -> UriComponents:
+    """Split a URI into its components without validating them; never fails"""
+    match = URI_PATTERN.match(uri)
+    assert match is not None, "URI_PATTERN matches any string"
+    return UriComponents(**match.groupdict())
+
+
+def has_scheme(value: str) -> bool:
+    """Whether the value starts with a valid scheme followed by an authority (:code:`scheme://`)"""
+    return SCHEME_PREFIX_PATTERN.match(value) is not None
+
 
 valid_schemes = [
     "http",

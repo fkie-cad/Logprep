@@ -12,12 +12,15 @@ from multiprocessing import set_start_method
 import click
 import uvloop
 
+from logprep.factory_error import InvalidConfigurationError
 from logprep.ng.runner import Runner
 from logprep.ng.util.async_helpers import asyncio_exception_handler
 from logprep.ng.util.configuration import Configuration
 from logprep.ng.util.defaults import DEFAULT_LOG_CONFIG
 from logprep.registry import Registry
-from logprep.util.defaults import EXITCODES
+from logprep.util.defaults import ENV_NAME_LOGPREP_GETTER_CONFIG, EXITCODES
+from logprep.util.environ import ENV_VARS
+from logprep.util.getter_config import GetterConfig
 from logprep.util.helper import get_versions_string
 from logprep.util.tag_yaml_loader import init_yaml_loader_tags
 
@@ -38,6 +41,14 @@ async def _get_configuration(config_paths: tuple[str]) -> Configuration:
     return config
 
 
+def _load_getter_config() -> None:
+    try:
+        GetterConfig.load(ENV_VARS.get(ENV_NAME_LOGPREP_GETTER_CONFIG))
+    except InvalidConfigurationError as error:
+        logger.error("Failed to load getter config: %s", error)
+        sys.exit(EXITCODES.CONFIGURATION_ERROR)
+
+
 @click.group(name="logprep")
 @click.version_option(version=get_versions_string(), message="%(version)s")
 def cli() -> None:
@@ -52,6 +63,7 @@ def cli() -> None:
 
     set_start_method("fork", force=True)
     Registry.set_ng_active(True)
+    _load_getter_config()
 
 
 @cli.command(short_help="Run logprep ng to process log messages", epilog=EPILOG_STR)

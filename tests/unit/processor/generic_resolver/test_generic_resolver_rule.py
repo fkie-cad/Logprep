@@ -13,10 +13,9 @@ from logprep.factory_error import InvalidConfigurationError, InvalidResourcesErr
 from logprep.processor.generic_resolver.rule import (
     GenericResolverRule,
 )
-from logprep.util.defaults import ENV_NAME_LOGPREP_GETTER_CONFIG
 from logprep.util.getter import HttpGetter, RefreshableGetter
+from logprep.util.getter_config import GetterConfig
 from tests.conftest import FIELD_VALUE_TEST_CASES
-from tests.utils import mock_env
 
 
 @pytest.fixture(name="rule_definition")
@@ -289,18 +288,18 @@ class TestGenericResolverRule:
         getter_file_content = {url: {"refresh_interval": 10}}
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            scheduler = HttpGetter(protocol="http", target=url).scheduler
-            rule = GenericResolverRule.create_from_dict(rule_definition)
-            rule.init_generic_resolver()
-            assert rule.get_additions({}) == from_http_1
-            HttpGetter.refresh()
-            assert rule.get_additions({}) == from_http_1
-            scheduler.run_all()
-            assert rule.get_additions({}) == from_http_2
-            assert rule.get_additions({}) == from_http_2
-            scheduler.run_all()
-            assert rule.get_additions({}) == from_http_3
+        GetterConfig.load(str(http_getter_conf))
+        scheduler = HttpGetter(protocol="http", target=url).scheduler
+        rule = GenericResolverRule.create_from_dict(rule_definition)
+        rule.init_generic_resolver()
+        assert rule.get_additions({}) == from_http_1
+        HttpGetter.refresh()
+        assert rule.get_additions({}) == from_http_1
+        scheduler.run_all()
+        assert rule.get_additions({}) == from_http_2
+        assert rule.get_additions({}) == from_http_2
+        scheduler.run_all()
+        assert rule.get_additions({}) == from_http_3
 
     @pytest.mark.parametrize(
         ["content_field_config", "expected"],
