@@ -13,9 +13,9 @@ from logprep.ng.processor.generic_resolver.rule import (
     GenericResolverRule,
 )
 from logprep.ng.util.getter import HttpGetter, RefreshableGetter
-from logprep.util.defaults import ENV_NAME_LOGPREP_GETTER_CONFIG
+from logprep.util.getter_config import GetterConfig
 from tests.conftest import FIELD_VALUE_TEST_CASES
-from tests.utils import Endpoint, mock_env
+from tests.utils import Endpoint
 
 
 @pytest.fixture(name="rule_definition")
@@ -296,23 +296,23 @@ class TestGenericResolverRule:
         http_getter_conf.write_text(json.dumps(getter_file_content))
 
         try:
-            with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-                rule = GenericResolverRule.create_from_dict(rule_definition)
-                await rule.init()
+            GetterConfig.load(str(http_getter_conf))
+            rule = GenericResolverRule.create_from_dict(rule_definition)
+            await rule.init()
 
-                scheduler = HttpGetter(protocol="http", target=url).scheduler
-                assert scheduler is not None
+            scheduler = HttpGetter(protocol="http", target=url).scheduler
+            assert scheduler is not None
 
-                assert (await rule.get_additions({})) == from_http_1
+            assert (await rule.get_additions({})) == from_http_1
 
-                await HttpGetter.refresh()
-                assert (await rule.get_additions({})) == from_http_1
+            await HttpGetter.refresh()
+            assert (await rule.get_additions({})) == from_http_1
 
-                await scheduler.run_all()
-                assert (await rule.get_additions({})) == from_http_2
+            await scheduler.run_all()
+            assert (await rule.get_additions({})) == from_http_2
 
-                await scheduler.run_all()
-                assert (await rule.get_additions({})) == from_http_3
+            await scheduler.run_all()
+            assert (await rule.get_additions({})) == from_http_3
         finally:
             RefreshableGetter.reset()
 

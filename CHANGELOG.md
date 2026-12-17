@@ -1,11 +1,14 @@
 ## Upcoming Changes
 ### Breaking
+* getters: load `LOGPREP_GETTER_CONFIG` once at startup and reject invalid/unknown entries with an error
 
 ### Features
 
 ### Improvements
 
 ### Bugfix
+* getters: http targets with `@` in their path, query or fragment are no longer rejected as URLs with credentials
+* getters: getter strings containing `://` after the protocol are no longer split at the last `://`
 
 ## 24.0.0
 ### Breaking

@@ -8,6 +8,7 @@ from typing import Iterable, TypeAlias
 from attrs import define, field, validators
 from ruamel.yaml import YAML, YAMLError
 
+from logprep.abc.exceptions import LogprepException
 from logprep.util.environ import ENV_VARS, EnvTemplate
 from logprep.util.helper import FieldValue
 
@@ -16,6 +17,14 @@ yaml = YAML(typ="safe", pure=True)
 
 
 ContentType: TypeAlias = str
+
+
+class GetterNotFoundError(LogprepException):
+    """Is raised if getter is not found."""
+
+
+class RefreshableGetterError(LogprepException):
+    """Is raised if refreshable getter could not update a value."""
 
 
 @define(kw_only=True)

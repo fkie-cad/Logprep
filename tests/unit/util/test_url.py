@@ -6,7 +6,13 @@ from string import ascii_lowercase
 
 import pytest
 
-from logprep.util.url.url import Domain, extract_urls
+from logprep.util.url.url import (
+    Domain,
+    UriComponents,
+    extract_urls,
+    has_scheme,
+    split_uri,
+)
 
 
 class TestExtractUrls:
@@ -97,3 +103,54 @@ class TestDomain:
         assert Domain(domain).domain == expected_domain
         assert Domain(domain).subdomain == expected_subdomain
         assert Domain(domain).fqdn == expected_fqdn
+
+
+@pytest.mark.parametrize(
+    "uri, expected",
+    [
+        (
+            "https://user@example.com:8443/a/b?x=1#frag",
+            UriComponents("https", "user@example.com:8443", "/a/b", "x=1", "frag"),
+        ),
+        ("file:///etc/hosts", UriComponents("file", "", "/etc/hosts", None, None)),
+        ("mailto:a@b.org", UriComponents("mailto", None, "a@b.org", None, None)),
+        ("//example.com/a", UriComponents(None, "example.com", "/a", None, None)),
+        ("relative/path", UriComponents(None, None, "relative/path", None, None)),
+        (
+            "https://example.com/fetch?url=http://other.example/a",
+            UriComponents("https", "example.com", "/fetch", "url=http://other.example/a", None),
+        ),
+        (
+            "https://example.com/users/foo@bar.com",
+            UriComponents("https", "example.com", "/users/foo@bar.com", None, None),
+        ),
+        ("https://[::1/a", UriComponents("https", "[::1", "/a", None, None)),
+        (
+            "https://example.com\\@evil.com/a",
+            UriComponents("https", "example.com\\@evil.com", "/a", None, None),
+        ),
+        ("a\nb://c", UriComponents("a\nb", "c", "", None, None)),
+        ("", UriComponents(None, None, "", None, None)),
+    ],
+)
+def test_split_uri(uri, expected):
+    assert split_uri(uri) == expected
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("https://example.com", True),
+        ("svn+ssh://host/repo", True),
+        ("file:///etc/hosts", True),
+        ("HTTPS://example.com", True),
+        ("example.com", False),
+        ("mailto:a@b.org", False),
+        ("1http://example.com", False),
+        ("not_exist://my/file", False),
+        ("//example.com", False),
+        ("", False),
+    ],
+)
+def test_has_scheme(value, expected):
+    assert has_scheme(value) is expected

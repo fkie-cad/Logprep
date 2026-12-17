@@ -15,7 +15,7 @@ from logprep.ng.abc.event import InputMeta, LogEvent
 from logprep.ng.processor.generic_resolver.processor import GenericResolver
 from logprep.ng.util.getter import HttpGetter
 from logprep.processor.base.exceptions import FieldExistsWarning
-from logprep.util.defaults import ENV_NAME_LOGPREP_GETTER_CONFIG
+from logprep.util.getter_config import GetterConfig
 from tests.conftest import FIELD_VALUE_TEST_CASES
 from tests.unit.ng.processor.base import BaseProcessorTestCase
 from tests.unit.processor.generic_resolver.test_generic_resolver import (
@@ -24,7 +24,6 @@ from tests.unit.processor.generic_resolver.test_generic_resolver import (
 from tests.unit.processor.generic_resolver.test_generic_resolver import (
     test_cases as non_ng_testcases,
 )
-from tests.utils import mock_env
 
 test_cases = deepcopy(non_ng_testcases)
 failure_test_cases = deepcopy(non_ng_failure_testcases)
@@ -252,53 +251,53 @@ class TestGenericResolver(BaseProcessorTestCase[GenericResolver]):
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
 
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            rule = {
-                "filter": "to_resolve",
-                "generic_resolver": {
-                    "field_mapping": {"to_resolve": "resolved"},
-                    "resolve_from_file": {
-                        "path": url,
-                        "pattern": r"\d*(?P<mapping>[a-z]+)\d*",
-                    },
-                    "overwrite_target": True,
+        GetterConfig.load(str(http_getter_conf))
+        rule = {
+            "filter": "to_resolve",
+            "generic_resolver": {
+                "field_mapping": {"to_resolve": "resolved"},
+                "resolve_from_file": {
+                    "path": url,
+                    "pattern": r"\d*(?P<mapping>[a-z]+)\d*",
                 },
+                "overwrite_target": True,
+            },
+        }
+
+        self.object = self._create_test_instance(
+            {
+                "rules": [rule],
             }
+        )
 
-            self.object = self._create_test_instance(
-                {
-                    "rules": [rule],
-                }
-            )
+        await self.object.setup()
 
-            await self.object.setup()
+        http_getter = HttpGetter(protocol="http", target=url)
 
-            http_getter = HttpGetter(protocol="http", target=url)
+        expected_1 = {
+            "to_resolve": "12ab34",
+            "resolved": {"new1": "1"},
+        }
+        expected_2 = {
+            "to_resolve": "12ab34",
+            "resolved": {"new1": "1", "new2": "2"},
+        }
+        document = LogEvent(
+            {"to_resolve": "12ab34"},
+            original=b"",
+            input_meta=InputMeta(),
+        )
 
-            expected_1 = {
-                "to_resolve": "12ab34",
-                "resolved": {"new1": "1"},
-            }
-            expected_2 = {
-                "to_resolve": "12ab34",
-                "resolved": {"new1": "1", "new2": "2"},
-            }
-            document = LogEvent(
-                {"to_resolve": "12ab34"},
-                original=b"",
-                input_meta=InputMeta(),
-            )
+        await self.object.process(document)
+        assert document.data == expected_1
 
-            await self.object.process(document)
-            assert document.data == expected_1
+        await HttpGetter.refresh()  # Try refresh, but no time to update yet
+        await self.object.process(document)
+        assert document.data == expected_1
 
-            await HttpGetter.refresh()  # Try refresh, but no time to update yet
-            await self.object.process(document)
-            assert document.data == expected_1
-
-            await http_getter.scheduler.run_all()  # Force update
-            await self.object.process(document)
-            assert document.data == expected_2
+        await http_getter.scheduler.run_all()  # Force update
+        await self.object.process(document)
+        assert document.data == expected_2
 
     async def test_resolve_dotted_src_and_dest_field_and_conflict_match(self):
         rule = {
