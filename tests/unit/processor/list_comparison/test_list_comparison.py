@@ -13,12 +13,12 @@ from logprep.processor.base.exceptions import (
     ProcessingWarning,
 )
 from logprep.processor.list_comparison.rule import ListComparisonRule
-from logprep.util.defaults import ENV_NAME_LOGPREP_GETTER_CONFIG
 from logprep.util.getter import (
     HttpGetter,
     RefreshableGetter,
     refresh_getters,
 )
+from logprep.util.getter_config import GetterConfig
 from tests.unit.processor.base import BaseProcessorTestCase
 from tests.utils import mock_env
 
@@ -763,27 +763,27 @@ class TestListComparison(BaseProcessorTestCase):
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps({url: {"refresh_interval": 10}}))
 
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            processor = self._create_lister(
-                [
-                    {
-                        "filter": "user",
-                        "list_comparison": {
-                            "source_fields": ["user"],
-                            "target_field": "user_results",
-                            "list_file_paths": ["bad_users.list"],
-                            "list_search_base_path": (
-                                "http://localhost/tests/testdata/${LOGPREP_LIST}?ref=bla"
-                            ),
-                        },
-                    }
-                ]
-            )
-            rule = processor.rules[0]
-            assert _compare_sets(rule) == {"bad_users.list": {"Franz", "Heinz", "Hans"}}
+        GetterConfig.load(str(http_getter_conf))
+        processor = self._create_lister(
+            [
+                {
+                    "filter": "user",
+                    "list_comparison": {
+                        "source_fields": ["user"],
+                        "target_field": "user_results",
+                        "list_file_paths": ["bad_users.list"],
+                        "list_search_base_path": (
+                            "http://localhost/tests/testdata/${LOGPREP_LIST}?ref=bla"
+                        ),
+                    },
+                }
+            ]
+        )
+        rule = processor.rules[0]
+        assert _compare_sets(rule) == {"bad_users.list": {"Franz", "Heinz", "Hans"}}
 
-            HttpGetter(target=url, protocol="http").scheduler.run_all()
-            assert _compare_sets(rule) == {"bad_users.list": {"Franz", "Heinz"}}
+        HttpGetter(target=url, protocol="http").scheduler.run_all()
+        assert _compare_sets(rule) == {"bad_users.list": {"Franz", "Heinz"}}
 
     @responses.activate
     def test_resolves_dynamic_http_template_from_event_lazily(self):
@@ -1395,36 +1395,36 @@ class TestListComparison(BaseProcessorTestCase):
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps({url: {"refresh_interval": 1}}))
 
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            processor = self._create_lister(
-                [
-                    {
-                        "filter": "user",
-                        "list_comparison": {
-                            "source_fields": ["user"],
-                            "target_field": "user_results",
-                            "list_file_paths": [list_name],
-                            "list_search_base_path": (
-                                "http://localhost/tests/testdata/${LOGPREP_LIST}?ref=bla"
-                            ),
-                        },
-                    }
-                ]
-            )
-            rule = processor.rules[0]
+        GetterConfig.load(str(http_getter_conf))
+        processor = self._create_lister(
+            [
+                {
+                    "filter": "user",
+                    "list_comparison": {
+                        "source_fields": ["user"],
+                        "target_field": "user_results",
+                        "list_file_paths": [list_name],
+                        "list_search_base_path": (
+                            "http://localhost/tests/testdata/${LOGPREP_LIST}?ref=bla"
+                        ),
+                    },
+                }
+            ]
+        )
+        rule = processor.rules[0]
 
-            document = {"user": "Foo"}
-            processor.process(document)
+        document = {"user": "Foo"}
+        processor.process(document)
 
-            assert isinstance(rule.data_error, InvalidResourcesError)
-            assert document == {"user": "Foo", "tags": ["_list_comparison_failure"]}
-            assert responses.calls[-1].request.url == url
-            assert responses.calls[-1].response.status_code == 500
+        assert isinstance(rule.data_error, InvalidResourcesError)
+        assert document == {"user": "Foo", "tags": ["_list_comparison_failure"]}
+        assert responses.calls[-1].request.url == url
+        assert responses.calls[-1].response.status_code == 500
 
-            responses.replace(responses.GET, url=url, body="Foo\n", status=200)
-            time.sleep(2)
-            refresh_getters()
-            assert rule.data_error is None
-            assert _compare_sets(rule) == {list_name: {"Foo"}}
-            assert responses.calls[-1].request.url == url
-            assert responses.calls[-1].response.status_code == 200
+        responses.replace(responses.GET, url=url, body="Foo\n", status=200)
+        time.sleep(2)
+        refresh_getters()
+        assert rule.data_error is None
+        assert _compare_sets(rule) == {list_name: {"Foo"}}
+        assert responses.calls[-1].request.url == url
+        assert responses.calls[-1].response.status_code == 200

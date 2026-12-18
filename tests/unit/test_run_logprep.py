@@ -17,7 +17,8 @@ from ruamel.yaml import YAML
 from logprep import run_logprep
 from logprep.run_logprep import cli
 from logprep.util.configuration import Configuration, InvalidConfigurationError
-from logprep.util.defaults import EXITCODES
+from logprep.util.defaults import ENV_NAME_LOGPREP_GETTER_CONFIG, EXITCODES
+from logprep.util.getter_config import _DEFAULT_ENTRY, GetterConfig
 from tests.utils import mock_env
 
 
@@ -535,3 +536,53 @@ class TestYamlLoaderTags:
         with open(rule_file, "w", encoding="utf-8") as file:
             file.write(file_content)
         return rule_file
+
+
+class TestGetterConfigLoading:
+    def setup_method(self):
+        self.cli_runner = CliRunner()
+
+    @staticmethod
+    def _write_getter_config(tmp_path: Path, content: dict) -> str:
+        path = tmp_path / "getters.yml"
+        YAML(pure=True, typ="safe").dump(content, path)
+        return str(path)
+
+    def test_cli_loads_getter_config(self, tmp_path):
+        path = self._write_getter_config(
+            tmp_path, {"https://example.com/*": {"refresh_interval": 10}}
+        )
+        GetterConfig.reset()
+        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: path}):
+            result = self.cli_runner.invoke(cli, ["run", "--help"])
+        assert result.exit_code == 0, result.output
+        entry = GetterConfig.entry_for("https://example.com/data")
+        assert entry.refresh_interval == 10
+
+    def test_cli_loads_empty_getter_config_without_environment_variable(self):
+        GetterConfig.reset()
+        with mock_env({}):
+            result = self.cli_runner.invoke(cli, ["run", "--help"])
+        assert result.exit_code == 0, result.output
+        assert GetterConfig.entry_for("https://example.com/data") is _DEFAULT_ENTRY
+
+    def test_cli_exits_on_invalid_getter_config(self, tmp_path, caplog):
+        path = self._write_getter_config(tmp_path, {"https://example.com/*": {"unknown": 1}})
+        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: path}):
+            result = self.cli_runner.invoke(cli, ["run", "--help"])
+        assert result.exit_code == EXITCODES.CONFIGURATION_ERROR
+        assert "Failed to load getter config" in caplog.text
+
+    @mock.patch("logprep.run_logprep.Runner")
+    def test_getter_config_is_loaded_before_configuration(self, _):
+        loaded_before_configuration = []
+
+        def from_sources(_):
+            GetterConfig.entry_for("https://example.com/data")
+            loaded_before_configuration.append(True)
+            return mock.MagicMock()
+
+        GetterConfig.reset()
+        with mock.patch.object(Configuration, "from_sources", side_effect=from_sources):
+            self.cli_runner.invoke(cli, ["run", "tests/testdata/config/config.yml"])
+        assert loaded_before_configuration == [True]
