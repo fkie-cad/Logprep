@@ -754,3 +754,15 @@ def test_getter_factory_splits_protocol_at_first_separator():
 def test_getter_factory_raises_if_getter_could_not_be_parsed(getter_string):
     with pytest.raises(GetterNotFoundError, match="Could not parse"):
         GetterFactory.from_string(getter_string)
+
+
+async def test_timeout_without_message_names_target_and_cause():
+    session = mock.MagicMock()
+    session.get.side_effect = TimeoutError()
+    getter = HttpGetter(protocol="https", target="https://example.com/data")
+    with mock.patch.object(HttpGetter, "_get_aiohttp_session", return_value=session):
+        with pytest.raises(RefreshableGetterError) as error:
+            await getter.get_raw()
+    assert str(error.value) == "https://example.com/data: TimeoutError"
+    assert isinstance(error.value.__cause__, TimeoutError)
+    assert session.get.call_count > 1, "timeouts are retried before giving up"

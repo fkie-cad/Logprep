@@ -14,6 +14,7 @@ from unittest import mock
 from unittest.mock import MagicMock
 
 import pytest
+import requests
 import responses
 from requests.exceptions import HTTPError
 from responses import matchers
@@ -1529,8 +1530,18 @@ class TestHttpGetter:
     def test_handle_http_error_401_raises_refreshable_getter_error(self):
         response = MagicMock()
         response.status_code = 123
-        with pytest.raises(RefreshableGetterError, match="something"):
-            HttpGetter._handle_http_error(HTTPError("something", response=response))
+        http_getter = GetterFactory.from_string("http://something")
+        with pytest.raises(RefreshableGetterError, match="^http://something: something$"):
+            http_getter._handle_http_error(HTTPError("something", response=response))
+
+    @responses.activate
+    def test_error_without_message_names_target_and_cause(self):
+        responses.add(responses.GET, "https://example.com/data", body=requests.exceptions.Timeout())
+        http_getter = GetterFactory.from_string("https://example.com/data")
+        with pytest.raises(RefreshableGetterError) as error:
+            http_getter.get_raw()
+        assert str(error.value) == "https://example.com/data: Timeout"
+        assert isinstance(error.value.__cause__, requests.exceptions.Timeout)
 
     @mock.patch(
         "logprep.util.getter.HttpGetter._update_cache", side_effect=RefreshableGetterError("Test")

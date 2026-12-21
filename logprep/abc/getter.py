@@ -3,7 +3,7 @@
 import json
 import logging
 from abc import ABC, abstractmethod
-from typing import Iterable, TypeAlias
+from typing import Iterable, Self, TypeAlias
 
 from attrs import define, field, validators
 from ruamel.yaml import YAML, YAMLError
@@ -25,6 +25,12 @@ class GetterNotFoundError(LogprepException):
 
 class RefreshableGetterError(LogprepException):
     """Is raised if refreshable getter could not update a value."""
+
+    @classmethod
+    def from_error(cls, uri: str, error: Exception) -> Self:
+        """Create an error naming the target and the cause"""
+        # the given error might not have a proper message -> fallback to error name
+        return cls(f"{uri}: {str(error) or type(error).__name__}")
 
 
 @define(kw_only=True)

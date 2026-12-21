@@ -9,6 +9,7 @@
 ### Bugfix
 * getters: http targets with `@` in their path, query or fragment are no longer rejected as URLs with credentials
 * getters: getter strings containing `://` after the protocol are no longer split at the last `://`
+* getters: errors of http getters name the target and no longer have an empty message, e.g. on timeouts
 
 ## 24.0.0
 ### Breaking

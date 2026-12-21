@@ -737,7 +737,7 @@ class HttpGetter(RefreshableGetter):
         try:
             session = await self._get_aiohttp_session()
         except (aiohttp.ClientError, TimeoutError, TlsConfigurationError) as error:
-            raise RefreshableGetterError(str(error)) from error
+            raise RefreshableGetterError.from_error(self.uri, error) from error
 
         retry_config = self._get_retry_config()
         max_retries = retry_config.total if isinstance(retry_config.total, int) else 0
@@ -783,7 +783,7 @@ class HttpGetter(RefreshableGetter):
                     return content, content_type, response.status
 
             except aiohttp.ClientConnectorCertificateError as error:
-                raise RefreshableGetterError(str(error)) from error
+                raise RefreshableGetterError.from_error(self.uri, error) from error
             except (
                 aiohttp.ClientConnectionError,
                 aiohttp.ClientPayloadError,
@@ -791,18 +791,17 @@ class HttpGetter(RefreshableGetter):
             ) as error:
                 if attempt < max_retries:
                     continue
-                raise RefreshableGetterError(str(error)) from error
+                raise RefreshableGetterError.from_error(self.uri, error) from error
             except aiohttp.ClientError as error:
-                raise RefreshableGetterError(str(error)) from error
+                raise RefreshableGetterError.from_error(self.uri, error) from error
 
         raise RuntimeError("Unexpected retry state")
 
-    @staticmethod
-    def _handle_http_error(error: aiohttp.ClientResponseError) -> None:
+    def _handle_http_error(self, error: aiohttp.ClientResponseError) -> None:
         if error.status != 401:
-            raise RefreshableGetterError(str(error)) from error
+            raise RefreshableGetterError.from_error(self.uri, error) from error
         if ENV_VARS.get(ENV_NAME_LOGPREP_CREDENTIALS_FILE):
-            raise RefreshableGetterError(str(error)) from error
+            raise RefreshableGetterError.from_error(self.uri, error) from error
         raise CredentialsEnvNotFoundError(
             (
                 "Credentials file not found. Please set the environment variable "

@@ -594,7 +594,7 @@ class HttpGetter(RefreshableGetter):
             session = self._get_requests_session()
             resp = session.get(url=self.uri, timeout=5, allow_redirects=True, headers=self._headers)
         except requests.exceptions.RequestException as error:
-            raise RefreshableGetterError(str(error)) from error
+            raise RefreshableGetterError.from_error(self.uri, error) from error
         try:
             resp.raise_for_status()
         except requests.exceptions.HTTPError as error:
@@ -616,12 +616,11 @@ class HttpGetter(RefreshableGetter):
         session = creds.get_session() if creds else requests.Session()
         return session
 
-    @staticmethod
-    def _handle_http_error(error: requests.exceptions.HTTPError):
+    def _handle_http_error(self, error: requests.exceptions.HTTPError) -> None:
         if not error.response.status_code == 401:
-            raise RefreshableGetterError(str(error)) from error
+            raise RefreshableGetterError.from_error(self.uri, error) from error
         if ENV_VARS.get(ENV_NAME_LOGPREP_CREDENTIALS_FILE):
-            raise RefreshableGetterError(str(error)) from error
+            raise RefreshableGetterError.from_error(self.uri, error) from error
         raise CredentialsEnvNotFoundError(
             (
                 "Credentials file not found. Please set the environment variable "
