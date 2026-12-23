@@ -58,26 +58,38 @@ class TestGetterConfigEntry:
 
     @pytest.mark.parametrize("key", ["refresh_interval", "timeout_interval"])
     def test_rejects_negative_intervals(self, key):
-        with pytest.raises(ValueError, match=rf"'{key}' must be >= 0: -1"):
+        with pytest.raises(InvalidConfigurationError, match=rf"'{key}' must be >= 0: -1"):
             GetterConfigEntry.from_dict(URI, {key: -1})
 
     def test_rejects_unknown_keys(self):
         with pytest.raises(
-            ValueError, match=r"Unknown getter config keys .*\['refresh_intervall'\]"
+            InvalidConfigurationError, match=r"Unknown getter config keys .*\['refresh_intervall'\]"
         ):
             GetterConfigEntry.from_dict(URI, {"refresh_intervall": 10})
 
+    def test_keeps_message_of_errors_not_raised_by_validators(self):
+        with pytest.raises(InvalidConfigurationError, match="surrogates not allowed"):
+            GetterConfigEntry.from_dict(URI, {"default_return_value": "\ud800"})
+
     def test_rejects_non_mapping_entry(self):
-        with pytest.raises(ValueError, match="must be a mapping"):
+        with pytest.raises(InvalidConfigurationError, match="must be a mapping"):
             GetterConfigEntry.from_dict(URI, [1, 2])
 
     @pytest.mark.parametrize(
-        "entry",
-        [{"refresh_interval": "10"}, {"timeout_interval": 1.5}, {"default_return_value": 1}],
+        "entry, message",
+        [
+            ({"refresh_interval": "10"}, "'refresh_interval' must be <class 'int'>"),
+            ({"timeout_interval": 1.5}, "'timeout_interval' must be <class 'int'>"),
+            ({"refresh_interval": True}, "intervals must be integers, not booleans"),
+            ({"timeout_interval": False}, "intervals must be integers, not booleans"),
+            ({"default_return_value": 1}, "'default_return_value' must be <class 'bytes'>"),
+        ],
     )
-    def test_rejects_wrong_types(self, entry):
-        with pytest.raises(TypeError):
+    def test_rejects_wrong_types_with_readable_message(self, entry, message):
+        with pytest.raises(InvalidConfigurationError) as error:
             GetterConfigEntry.from_dict(URI, entry)
+        assert str(error.value).startswith(f"Invalid entry for '{URI}': {message}")
+        assert "Attribute(" not in str(error.value)
 
 
 class TestGetterConfig:
@@ -119,6 +131,13 @@ class TestGetterConfig:
     def test_load_raises_invalid_configuration_error(self, write_config, content, message):
         with pytest.raises(InvalidConfigurationError, match=message):
             GetterConfig.load(write_config(content))
+
+    @pytest.mark.parametrize(
+        "content", ["2024:\n  refresh_interval: 10\n", "~:\n  refresh_interval: 10\n"]
+    )
+    def test_load_rejects_non_string_targets(self, write_config, content):
+        with pytest.raises(InvalidConfigurationError, match="targets must be strings"):
+            GetterConfig.load(write_config(content, "getters.yml"))
 
     def test_load_raises_for_missing_file(self, tmp_path):
         with pytest.raises(InvalidConfigurationError, match="Invalid getter config"):

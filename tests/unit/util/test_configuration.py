@@ -70,6 +70,16 @@ class TestConfiguration:
         config = Configuration.from_source(path_to_config)
         assert isinstance(config, Configuration)
 
+    def test_create_from_source_reports_invalid_value_without_attrs_details(self, tmp_path):
+        config_path = tmp_path / "config.yml"
+        config_path.write_text("version: 1\nlogger:\n  level: NOT_A_LEVEL\n")
+        with pytest.raises(InvalidConfigurationError) as error:
+            Configuration.from_source(str(config_path))
+        assert str(error.value).startswith(
+            f"Invalid configuration file: {config_path}: 'level' must be in ["
+        )
+        assert "Attribute(" not in str(error.value)
+
     def test_create_from_source_adds_getter(self):
         config = Configuration.from_source(path_to_config)
         assert isinstance(config._getter, FileGetter)

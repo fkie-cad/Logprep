@@ -282,8 +282,8 @@ class CredentialsFactory:
             except (json.JSONDecodeError, ValueError):
                 return CredentialsFileSchema(**yaml.load(file_content))
         except (TypeError, YAMLError) as error:
-            raise InvalidConfigurationError(
-                f"Invalid credentials file: {file_path} {error.args[0]}"
+            raise InvalidConfigurationError.from_error(
+                f"Invalid credentials file: {file_path}", error
             ) from error
         except FileNotFoundError as error:
             raise InvalidConfigurationError(
@@ -328,12 +328,12 @@ class CredentialsFactory:
         try:
             return cls._match_credentials(credential_mapping)
         except TypeError as error:
-            raise InvalidConfigurationError(
-                f"Wrong type in given credentials file on argument: {error.args[0]}"
+            raise InvalidConfigurationError.from_error(
+                "Wrong type in given credentials file on argument", error
             ) from error
         except ValueError as error:
-            raise InvalidConfigurationError(
-                f"Invalid value in given credentials file: {error}"
+            raise InvalidConfigurationError.from_error(
+                "Invalid value in given credentials file", error
             ) from error
 
     @classmethod

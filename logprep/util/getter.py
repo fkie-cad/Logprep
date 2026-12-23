@@ -556,6 +556,32 @@ class HttpGetter(RefreshableGetter):
 
     .. automodule:: logprep.util.credentials
         :no-index:
+
+    Refreshing, Timeouts and Default Values
+    ---------------------------------------
+
+    Settings per target are read from the YAML or JSON file in :code:`LOGPREP_GETTER_CONFIG`.
+    They only apply to http(s) targets.
+    The file is loaded once at startup.
+    Invalid values or unknown keys stop Logprep with a configuration error.
+
+    .. code-block:: yaml
+
+        https://your.target/file.yml:
+          refresh_interval: 300
+        your.target/lists/*:
+          timeout_interval: 600
+          default_return_value: "[]"
+
+    * :code:`refresh_interval`: seconds between refreshes, :code:`0` (default) disables them
+    * :code:`timeout_interval`: seconds after the last access until the cached content is
+      discarded, default :code:`60`
+    * :code:`default_return_value`: content returned if the target cannot be fetched
+
+    Targets are given with or without :code:`http://` or :code:`https://`.
+    A trailing :code:`*` matches all targets with that prefix.
+    Exact matches take precedence over such prefixes.
+    Environment variables like :code:`${LOGPREP_TOKEN}` are substituted as in other config files.
     """
 
     _credentials_registry: dict[str, Credentials] = {}

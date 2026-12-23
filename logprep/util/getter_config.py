@@ -8,9 +8,9 @@ Getters only perform in-memory lookups afterwards.
 import json
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, ClassVar, Mapping, Self
+from typing import Any, Callable, ClassVar, Mapping, Self
 
-from attrs import define, field, fields, validators
+from attrs import Attribute, define, field, fields, validators
 from ruamel.yaml import YAML, YAMLError
 
 from logprep.factory_error import InvalidConfigurationError
@@ -18,19 +18,21 @@ from logprep.util.environ import ENV_VARS, EnvTemplate
 
 yaml = YAML(typ="safe", pure=True)
 
+_INTERVAL_VALIDATOR: Callable[[Any, Attribute, int], None] = validators.and_(
+    validators.instance_of(int),
+    validators.not_(validators.instance_of(bool), msg="intervals must be integers, not booleans"),
+    validators.ge(0),
+)
+
 
 @define(frozen=True, kw_only=True)
 class GetterConfigEntry:
     """Settings for a single URI target"""
 
-    refresh_interval: int = field(
-        default=0, validator=[validators.instance_of(int), validators.ge(0)]
-    )
+    refresh_interval: int = field(default=0, validator=_INTERVAL_VALIDATOR)
     """Seconds between refreshes, 0 disables refreshing"""
 
-    timeout_interval: int = field(
-        default=60, validator=[validators.instance_of(int), validators.ge(0)]
-    )
+    timeout_interval: int = field(default=60, validator=_INTERVAL_VALIDATOR)
     """Seconds after the last access until the cached content is discarded"""
 
     default_return_value: bytes | None = field(
@@ -44,10 +46,19 @@ class GetterConfigEntry:
     def from_dict(cls, target: str, entry: Any) -> Self:
         """Create an entry from its configuration, rejecting unknown keys"""
         if not isinstance(entry, dict):
-            raise ValueError(f"Getter config for '{target}' must be a mapping, got {type(entry)}")
+            raise InvalidConfigurationError(
+                f"Getter config for '{target}' must be a mapping, got {type(entry)}"
+            )
         if unknown := entry.keys() - {attribute.name for attribute in fields(cls)}:
-            raise ValueError(f"Unknown getter config keys for '{target}': {sorted(unknown)}")
-        return cls(**entry)
+            raise InvalidConfigurationError(
+                f"Unknown getter config keys for '{target}': {sorted(unknown)}"
+            )
+        try:
+            return cls(**entry)
+        except (TypeError, ValueError) as error:
+            raise InvalidConfigurationError.from_error(
+                f"Invalid entry for '{target}'", error
+            ) from error
 
 
 _DEFAULT_ENTRY = GetterConfigEntry()
@@ -67,8 +78,10 @@ class GetterConfig:
         """
         try:
             entries = cls._read_entries(path) if path else {}
-        except (OSError, ValueError, TypeError, YAMLError) as error:
-            raise InvalidConfigurationError(f"Invalid getter config '{path}': {error}") from error
+        except (OSError, ValueError, TypeError, YAMLError, InvalidConfigurationError) as error:
+            raise InvalidConfigurationError.from_error(
+                f"Invalid getter config '{path}'", error
+            ) from error
         cls._entries = MappingProxyType(entries)
 
     @classmethod
@@ -107,6 +120,9 @@ class GetterConfig:
             return {}
         if not isinstance(config, dict):
             raise ValueError(f"Getter config must be a mapping, got {type(config)}")
-        return {
-            target: GetterConfigEntry.from_dict(target, entry) for target, entry in config.items()
-        }
+        entries = {}
+        for target, entry in config.items():
+            if not isinstance(target, str):
+                raise ValueError(f"Getter config targets must be strings, got {target!r}")
+            entries[target] = GetterConfigEntry.from_dict(target, entry)
+        return entries
