@@ -9,10 +9,12 @@ from unittest import mock
 import aiohttp
 import pytest
 from aiohttp import web
+from attrs import evolve
 from pytest_aiohttp import AiohttpServer
 
 from logprep.ng.util.getter import (
     GetterFactory,
+    GetterNotFoundError,
     HttpGetter,
     RefreshableGetter,
     RefreshableGetterError,
@@ -383,10 +385,6 @@ class TestRefreshableGetter:
             GetterFactory.from_string("https://example.test/data"),
         )
 
-        getter.shared.initialized = True
-        getter.shared.refresh_interval = 0
-        getter.shared.timeout_interval = 60
-
         failing_callback = mock.AsyncMock(side_effect=RuntimeError("callback failed"))
         succeeding_callback = mock.AsyncMock()
 
@@ -412,9 +410,6 @@ class TestRefreshableGetter:
             GetterFactory.from_string("https://example.test/data"),
         )
 
-        getter.shared.initialized = True
-        getter.shared.refresh_interval = 0
-        getter.shared.timeout_interval = 60
         getter.cache = b'{"value": 1}'
         getter.content_type = "application/json"
 
@@ -447,10 +442,6 @@ class TestRefreshableGetter:
             HttpGetter,
             GetterFactory.from_string("https://example.test/data"),
         )
-
-        first_getter.shared.initialized = True
-        first_getter.shared.refresh_interval = 0
-        first_getter.shared.timeout_interval = 60
 
         request_started = asyncio.Event()
         release_request = asyncio.Event()
@@ -561,10 +552,6 @@ class TestRefreshableGetter:
 
     async def test_reset_does_not_recreate_target_during_running_refresh(self):
         getter = HttpGetter(protocol="http", target="http://example.com/data")
-        shared = getter.shared
-        shared.initialized = True
-        shared.refresh_interval = 0
-        shared.timeout_interval = 60
 
         update_started = asyncio.Event()
         allow_update_to_finish = asyncio.Event()
@@ -599,7 +586,7 @@ class TestRefreshableGetter:
         getter = HttpGetter(protocol="http", target="http://example.com/data")
         shared = getter.shared
 
-        shared.timeout_interval = 0
+        shared.config = evolve(shared.config, timeout_interval=0)
         shared.last_called = 0
 
         update_task = asyncio.create_task(asyncio.Event().wait())
@@ -613,98 +600,6 @@ class TestRefreshableGetter:
 
         with pytest.raises(asyncio.CancelledError):
             await update_task
-
-    async def test_concurrent_initialization_shares_single_config_load(self):
-        first_getter = HttpGetter(
-            protocol="http",
-            target="http://example.com/data",
-        )
-        second_getter = HttpGetter(
-            protocol="http",
-            target="http://example.com/data",
-        )
-
-        config_load_started = asyncio.Event()
-        allow_config_load_to_finish = asyncio.Event()
-        config_load_count = 0
-
-        async def get_getter_config_entry(_):
-            nonlocal config_load_count
-            config_load_count += 1
-            config_load_started.set()
-            await allow_config_load_to_finish.wait()
-
-            return {
-                "refresh_interval": 0,
-                "timeout_interval": 60,
-            }
-
-        with mock.patch.object(
-            HttpGetter,
-            "_get_getter_config_entry",
-            autospec=True,
-            side_effect=get_getter_config_entry,
-        ):
-            first_task = asyncio.create_task(first_getter._ensure_initialized())
-
-            await config_load_started.wait()
-
-            second_task = asyncio.create_task(second_getter._ensure_initialized())
-            await asyncio.sleep(0)
-
-            assert config_load_count == 1
-
-            allow_config_load_to_finish.set()
-
-            await asyncio.gather(
-                first_task,
-                second_task,
-            )
-
-        assert first_getter.shared is second_getter.shared
-        assert first_getter.shared.initialized is True
-
-    async def test_reset_cancels_running_shared_initialization(self):
-        getter = HttpGetter(
-            protocol="http",
-            target="http://example.com/data",
-        )
-
-        config_load_started = asyncio.Event()
-        allow_config_load_to_finish = asyncio.Event()
-
-        async def get_getter_config_entry(_):
-            config_load_started.set()
-            await allow_config_load_to_finish.wait()
-
-            return {
-                "refresh_interval": 0,
-                "timeout_interval": 60,
-            }
-
-        with mock.patch.object(
-            HttpGetter,
-            "_get_getter_config_entry",
-            autospec=True,
-            side_effect=get_getter_config_entry,
-        ):
-            initialization = asyncio.create_task(getter._ensure_initialized())
-
-            await config_load_started.wait()
-
-            shared = getter.shared
-
-            RefreshableGetter.reset()
-
-            assert getter.target not in RefreshableGetter._target_to_data_caches
-
-            with pytest.raises(asyncio.CancelledError):
-                await initialization
-
-            await asyncio.sleep(0)
-
-            assert shared.initialization_task is None
-            assert getter.target not in RefreshableGetter._target_to_data_caches
 
     async def test_uses_environment_settings_for_http_session(self, aiohttp_server):
         async def handler(_: web.Request) -> web.Response:
@@ -786,7 +681,6 @@ class TestRefreshableGetter:
         )
 
         shared = getter.shared
-        shared.initialized = True
 
         update_started = asyncio.Event()
         allow_update_to_finish = asyncio.Event()
@@ -818,3 +712,57 @@ class TestRefreshableGetter:
             await refresh_task
 
         assert getter.target not in RefreshableGetter._target_to_data_caches
+
+
+CREDENTIAL_URLS = [
+    "https://user:secret@example.com/data",
+    "https://user@example.com/data",
+    "https://:secret@example.com/data",
+    "https://@example.com/data",
+    "https://user:p@ss@example.com/data",
+    "https://example.com\\@evil.com/data",
+]
+
+URLS_WITHOUT_CREDENTIALS = [
+    "https://example.com/users/foo@bar.com",
+    "https://example.com:8443/list?owner=a@b.org",
+    "https://example.com/data#fragment@x",
+    "https://[::1/data",
+    "https://[no-ip]/data",
+]
+
+
+@pytest.mark.parametrize("url", CREDENTIAL_URLS)
+def test_http_getter_rejects_credentials_in_url(url):
+    with pytest.raises(NotImplementedError, match="Basic auth credentials"):
+        GetterFactory.from_string(url)
+
+
+@pytest.mark.parametrize("url", URLS_WITHOUT_CREDENTIALS)
+def test_http_getter_accepts_url_without_credentials(url):
+    assert GetterFactory.from_string(url).target == url
+
+
+def test_getter_factory_splits_protocol_at_first_separator():
+    assert GetterFactory._dissect("https://example.com/fetch?url=http://other.example/a") == (
+        "https",
+        "example.com/fetch?url=http://other.example/a",
+    )
+
+
+@pytest.mark.parametrize("getter_string", ["", "https://"])
+def test_getter_factory_raises_if_getter_could_not_be_parsed(getter_string):
+    with pytest.raises(GetterNotFoundError, match="Could not parse"):
+        GetterFactory.from_string(getter_string)
+
+
+async def test_timeout_without_message_names_target_and_cause():
+    session = mock.MagicMock()
+    session.get.side_effect = TimeoutError()
+    getter = HttpGetter(protocol="https", target="https://example.com/data")
+    with mock.patch.object(HttpGetter, "_get_aiohttp_session", return_value=session):
+        with pytest.raises(RefreshableGetterError) as error:
+            await getter.get_raw()
+    assert str(error.value) == "https://example.com/data: TimeoutError"
+    assert isinstance(error.value.__cause__, TimeoutError)
+    assert session.get.call_count > 1, "timeouts are retried before giving up"

@@ -3,7 +3,6 @@ They are returned by the GetterFactory.
 """
 
 import logging
-import re
 import time
 from abc import ABC, abstractmethod
 from collections import defaultdict
@@ -24,38 +23,25 @@ from attrs import define, field, validators
 from requests import Response
 from schedule import Scheduler
 
-from logprep.abc.exceptions import LogprepException
-from logprep.abc.getter import ContentType, Getter
+from logprep.abc.getter import (
+    ContentType,
+    Getter,
+    GetterNotFoundError,
+    RefreshableGetterError,
+)
 from logprep.util.credentials import (
     Credentials,
     CredentialsEnvNotFoundError,
     CredentialsFactory,
 )
-from logprep.util.defaults import (
-    ENV_NAME_LOGPREP_CREDENTIALS_FILE,
-    ENV_NAME_LOGPREP_GETTER_CONFIG,
-)
+from logprep.util.defaults import ENV_NAME_LOGPREP_CREDENTIALS_FILE
 from logprep.util.environ import ENV_VARS
+from logprep.util.getter_config import GetterConfig, GetterConfigEntry
+from logprep.util.url.url import has_scheme, split_uri
 
 logger = logging.getLogger("Getter")
 
 rg_logger = logging.getLogger("RefreshableGetter")
-
-
-class GetterNotFoundError(LogprepException):
-    """Is raised if getter is not found."""
-
-    def __init__(self, message) -> None:
-        if message:
-            super().__init__(message)
-
-
-class RefreshableGetterError(LogprepException):
-    """Is raised if refreshable getter could not update a value."""
-
-    def __init__(self, message) -> None:
-        if message:
-            super().__init__(message)
 
 
 class GetterFactory:
@@ -99,12 +85,15 @@ class GetterFactory:
         return Template(posix_expr).substitute(env)
 
     @staticmethod
-    def _dissect(getter_string: str) -> tuple[str, str]:
-        regexp = r"^((?P<protocol>[^\s]+)://)?(?P<target>.+)"
-        matches = re.match(regexp, getter_string)
-        if matches is None:
+    def _dissect(getter_string: str) -> tuple[str | None, str]:
+        scheme = split_uri(getter_string).scheme
+        if scheme is not None and getter_string.startswith(f"{scheme}://"):
+            protocol, target = scheme, getter_string.removeprefix(f"{scheme}://")
+        else:
+            protocol, target = None, getter_string
+        if not target:
             raise GetterNotFoundError(f"Could not parse '{getter_string}'")
-        return matches.group("protocol"), matches.group("target")
+        return protocol, target
 
 
 @define(kw_only=True)
@@ -123,14 +112,8 @@ class DataSharedPerTarget:
     scheduler: Scheduler | None = None
     """Scheduler used to trigger getter refreshes"""
 
-    refresh_interval: int | None = None
-    """Interval after which getters attempt to obtain the resource again"""
-
-    timeout_interval: int | None = None
-    """Amount of time after the last access, after which the cache will be invalidated"""
-
-    default_return_value: bytes | None = None
-    """Default value to be returned if defined in the configuration"""
+    config: GetterConfigEntry
+    """Getter configuration for this target"""
 
     callbacks: list = field(factory=list)
     """Callbacks called after a resource has changed and was successfully obtained"""
@@ -153,11 +136,9 @@ class DataSharedPerTarget:
         Whether the cached object has timed out,
         meaning :code:`timeout_interval` has passed since the last access
         """
-        if self.timeout_interval is None:
-            return False
         if self.last_called is None:
             return False
-        return time.monotonic() - self.last_called > self.timeout_interval
+        return time.monotonic() - self.last_called > self.config.timeout_interval
 
     def keep_alive(self) -> None:
         """Signal a data access, rendering :code:`timeout_interval` to reset for this target"""
@@ -172,27 +153,29 @@ class RefreshableGetter(Getter, ABC):
     _target_to_data_caches: ClassVar[dict[str, DataSharedPerTarget]] = {}
     """Dictionary to store DataSharedPerTarget objects per getter target"""
 
-    def _init_scheduler(self):
-        if self._refresh_interval < 0:
-            raise ValueError(f"'refresh_interval' must be >= 0: {self._refresh_interval}")
-        if self._timeout_interval < 0:
-            raise ValueError(f"'timeout_interval' must be >= 0: {self._timeout_interval}")
-        if self._refresh_interval > 0:
-            if self.scheduler is None:
-                self.scheduler = Scheduler()
-                self.scheduler.every(self._refresh_interval).seconds.do(self._refresh)
+    _shared: DataSharedPerTarget = field(init=False, repr=False, eq=False)
+    """Shared data of this getter target"""
+
+    def __attrs_post_init__(self) -> None:
+        """
+        Creates or retrieves the shared data entity for this target.
+        Subclasses adjusting :code:`target` must do so before calling this.
+        """
+        shared = self._target_to_data_caches.get(self.target)
+        if shared is None:
+            shared = DataSharedPerTarget(
+                target=self.target, config=GetterConfig.entry_for(self.uri)
+            )
+            if shared.config.refresh_interval > 0:
+                shared.scheduler = Scheduler()
+                shared.scheduler.every(shared.config.refresh_interval).seconds.do(self._refresh)
+            self._target_to_data_caches[self.target] = shared
+        self._shared = shared
 
     @property
     def shared(self) -> DataSharedPerTarget:
-        """Returns the shared data for current target"""
-        if self.target not in self._target_to_data_caches:
-            self.shared = DataSharedPerTarget(target=self.target)
-        return self._target_to_data_caches[self.target]
-
-    @shared.setter
-    def shared(self, value: DataSharedPerTarget) -> None:
-        """Set shared data for current target"""
-        self._target_to_data_caches[self.target] = value
+        """Returns the shared data of the current target"""
+        return self._shared
 
     @property
     def scheduler(self) -> Scheduler | None:
@@ -238,14 +221,9 @@ class RefreshableGetter(Getter, ABC):
     def uri(self) -> str:
         """Returns the URI of the target"""
         # Protocol already in target
-        if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", self.target):
+        if has_scheme(self.target):
             return self.target
         return f"{self.protocol}://{self.target}"
-
-    @cached_property
-    def legacy_target(self) -> str:
-        """Return the legacy target which is the target stripped of https:// and http:// protocol prefixes"""
-        return self.target.removeprefix("https://").removeprefix("http://")
 
     @property
     def _callbacks(self) -> list:
@@ -260,31 +238,17 @@ class RefreshableGetter(Getter, ABC):
     @property
     def _refresh_interval(self) -> int:
         """Gets the refresh interval for the current target"""
-        if self.shared.refresh_interval is None:
-            self.shared.refresh_interval = self._get_refresh_interval()
-        return self.shared.refresh_interval
-
-    @_refresh_interval.setter
-    def _refresh_interval(self, value: int) -> None:
-        """Sets the refresh interval for the current target"""
-        self.shared.refresh_interval = value
+        return self.shared.config.refresh_interval
 
     @property
     def _timeout_interval(self) -> int:
-        if self.shared.timeout_interval is None:
-            self.shared.timeout_interval = self._get_timeout_interval()
-        return self.shared.timeout_interval
+        """Gets the timeout interval for the current target"""
+        return self.shared.config.timeout_interval
 
-    @_timeout_interval.setter
-    def _timeout_interval(self, value: int) -> None:
-        self.shared.timeout_interval = value
-
-    @cached_property
+    @property
     def _default_return_value(self) -> bytes | None:
         """Configured default value to be returned if no value could be retrieved"""
-        if self.shared.default_return_value is None:
-            self.shared.default_return_value = self._get_default_return_value()
-        return self.shared.default_return_value
+        return self.shared.config.default_return_value
 
     @staticmethod
     def _build_callback(
@@ -399,50 +363,6 @@ class RefreshableGetter(Getter, ABC):
             fnc_args,
             fnc_kwargs,
         )
-
-    def _get_getter_config_entry(self) -> dict:
-        if ENV_NAME_LOGPREP_GETTER_CONFIG not in ENV_VARS:
-            return {}
-
-        getter_file_path = ENV_VARS.get(ENV_NAME_LOGPREP_GETTER_CONFIG)
-        if not getter_file_path or getter_file_path == self.target and self.protocol == "file":
-            return {}
-
-        getters_config = FileGetter(protocol="file", target=getter_file_path).get_dict()
-
-        for candidate in (self.uri, self.target, self.legacy_target):
-            if candidate in getters_config:
-                return getters_config[candidate]
-
-        for configured_target, config in getters_config.items():
-            if self._target_matches(configured_target):
-                return config
-
-        return {}
-
-    def _target_matches(self, configured_target: str) -> bool:
-        candidates = (self.uri, self.legacy_target)
-
-        if configured_target.endswith("*"):
-            prefix = configured_target[:-1]
-            return any(candidate.startswith(prefix) for candidate in candidates)
-
-        return configured_target in candidates
-
-    def _get_refresh_interval(self) -> int:
-        """Get refresh interval from a configuration file"""
-        return self._get_getter_config_entry().get("refresh_interval", 0)
-
-    def _get_timeout_interval(self) -> int:
-        """Get timeout interval from a configuration file"""
-        return self._get_getter_config_entry().get("timeout_interval", 60)
-
-    def _get_default_return_value(self) -> bytes | None:
-        """Get default return value from a configuration file"""
-        default_return_value = self._get_getter_config_entry().get("default_return_value")
-        if default_return_value is None:
-            return None
-        return default_return_value.encode("utf-8")
 
     def _refresh(self) -> None:
         """Refresh the current http getter"""
@@ -636,26 +556,47 @@ class HttpGetter(RefreshableGetter):
 
     .. automodule:: logprep.util.credentials
         :no-index:
+
+    Refreshing, Timeouts and Default Values
+    ---------------------------------------
+
+    Settings per target are read from the YAML or JSON file in :code:`LOGPREP_GETTER_CONFIG`.
+    They only apply to http(s) targets.
+    The file is loaded once at startup.
+    Invalid values or unknown keys stop Logprep with a configuration error.
+
+    .. code-block:: yaml
+
+        https://your.target/file.yml:
+          refresh_interval: 300
+        your.target/lists/*:
+          timeout_interval: 600
+          default_return_value: "[]"
+
+    * :code:`refresh_interval`: seconds between refreshes, :code:`0` (default) disables them
+    * :code:`timeout_interval`: seconds after the last access until the cached content is
+      discarded, default :code:`60`
+    * :code:`default_return_value`: content returned if the target cannot be fetched
+
+    Targets are given with or without :code:`http://` or :code:`https://`.
+    A trailing :code:`*` matches all targets with that prefix.
+    Exact matches take precedence over such prefixes.
+    Environment variables like :code:`${LOGPREP_TOKEN}` are substituted as in other config files.
     """
 
     _credentials_registry: dict[str, Credentials] = {}
 
     _headers: dict = field(validator=validators.instance_of(dict), factory=dict)
 
-    def __attrs_post_init__(self):
-        user_agent = f"Logprep version {version('logprep')}"
-        self._headers |= {"User-Agent": user_agent}
-        target = self.target
-        target_match = re.match(r"^((?P<username>.+):(?P<password>.+)@)?(?P<target>.+)", target)
-        self.target = target_match.group("target")
-        if target_match.group("username") or target_match.group("password"):
+    def __attrs_post_init__(self) -> None:
+        self._headers |= {"User-Agent": f"Logprep version {version('logprep')}"}
+        if "@" in (split_uri(self.uri).authority or ""):
             raise NotImplementedError(
                 "Basic auth credentials via commandline are not supported."
                 "Please use the credential file in connection with the "
                 f"environment variable '{ENV_NAME_LOGPREP_CREDENTIALS_FILE}' to authenticate."
             )
-
-        self._init_scheduler()
+        super().__attrs_post_init__()
 
     @property
     def credentials(self) -> Credentials:
@@ -679,7 +620,7 @@ class HttpGetter(RefreshableGetter):
             session = self._get_requests_session()
             resp = session.get(url=self.uri, timeout=5, allow_redirects=True, headers=self._headers)
         except requests.exceptions.RequestException as error:
-            raise RefreshableGetterError(str(error)) from error
+            raise RefreshableGetterError.from_error(self.uri, error) from error
         try:
             resp.raise_for_status()
         except requests.exceptions.HTTPError as error:
@@ -701,12 +642,11 @@ class HttpGetter(RefreshableGetter):
         session = creds.get_session() if creds else requests.Session()
         return session
 
-    @staticmethod
-    def _handle_http_error(error: requests.exceptions.HTTPError):
+    def _handle_http_error(self, error: requests.exceptions.HTTPError) -> None:
         if not error.response.status_code == 401:
-            raise RefreshableGetterError(str(error)) from error
+            raise RefreshableGetterError.from_error(self.uri, error) from error
         if ENV_VARS.get(ENV_NAME_LOGPREP_CREDENTIALS_FILE):
-            raise RefreshableGetterError(str(error)) from error
+            raise RefreshableGetterError.from_error(self.uri, error) from error
         raise CredentialsEnvNotFoundError(
             (
                 "Credentials file not found. Please set the environment variable "

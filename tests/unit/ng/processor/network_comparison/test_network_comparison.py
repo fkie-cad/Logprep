@@ -14,7 +14,7 @@ from logprep.ng.processor.network_comparison.processor import NetworkComparison
 from logprep.ng.processor.network_comparison.rule import NetworkComparisonRule
 from logprep.ng.util.getter import HttpGetter, RefreshableGetter
 from logprep.processor.base.exceptions import ProcessingWarning
-from logprep.util.defaults import ENV_NAME_LOGPREP_GETTER_CONFIG
+from logprep.util.getter_config import GetterConfig
 from tests.unit.ng.processor.base import BaseProcessorTestCase
 from tests.unit.processor.network_comparison.test_network_comparison import (
     failure_test_cases as non_ng_failure_test_cases,
@@ -25,7 +25,7 @@ from tests.unit.processor.network_comparison.test_network_comparison import (
 from tests.unit.processor.network_comparison.test_network_comparison import (
     test_cases as non_ng_test_cases,
 )
-from tests.utils import Endpoint, Response, mock_env
+from tests.utils import Endpoint, Response
 
 LOCAL_BASE_PATH = "tests/testdata/unit/network_comparison/rules"
 
@@ -226,37 +226,37 @@ class TestNetworkComparison(BaseProcessorTestCase[NetworkComparison]):
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps({url: {"refresh_interval": 10}}))
 
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            processor = await self._create_lister(
-                [
-                    {
-                        "filter": "ip",
-                        "network_comparison": {
-                            "source_fields": ["ip"],
-                            "target_field": "ip_results",
-                            "list_file_paths": ["bad_ips.list"],
-                            "list_search_base_path": (
-                                f"{base_url}/tests/testdata/${{LOGPREP_LIST}}?ref=bla"
-                            ),
-                        },
-                    }
-                ]
-            )
-            rule = processor.rules[0]
-            assert endpoint.call_count == 1
-            assert await _compare_sets(rule) == {
-                "bad_ips.list": {
-                    IPv4Network("1.1.1.1/32"),
-                    IPv4Network("2.2.2.2/32"),
-                    IPv4Network("127.0.0.1/32"),
+        GetterConfig.load(str(http_getter_conf))
+        processor = await self._create_lister(
+            [
+                {
+                    "filter": "ip",
+                    "network_comparison": {
+                        "source_fields": ["ip"],
+                        "target_field": "ip_results",
+                        "list_file_paths": ["bad_ips.list"],
+                        "list_search_base_path": (
+                            f"{base_url}/tests/testdata/${{LOGPREP_LIST}}?ref=bla"
+                        ),
+                    },
                 }
+            ]
+        )
+        rule = processor.rules[0]
+        assert endpoint.call_count == 1
+        assert await _compare_sets(rule) == {
+            "bad_ips.list": {
+                IPv4Network("1.1.1.1/32"),
+                IPv4Network("2.2.2.2/32"),
+                IPv4Network("127.0.0.1/32"),
             }
+        }
 
-            await HttpGetter(target=url, protocol="http").scheduler.run_all()
-            assert endpoint.call_count == 2
-            assert await _compare_sets(rule) == {
-                "bad_ips.list": {IPv4Network("1.1.1.1/32"), IPv4Network("127.0.0.1/32")}
-            }
+        await HttpGetter(target=url, protocol="http").scheduler.run_all()
+        assert endpoint.call_count == 2
+        assert await _compare_sets(rule) == {
+            "bad_ips.list": {IPv4Network("1.1.1.1/32"), IPv4Network("127.0.0.1/32")}
+        }
 
     async def test_refresh_of_one_list_does_not_affect_unmodified_entries(
         self,
@@ -291,34 +291,34 @@ class TestNetworkComparison(BaseProcessorTestCase[NetworkComparison]):
             json.dumps({url1: {"refresh_interval": 10}, url2: {"refresh_interval": 10}})
         )
 
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            processor = await self._create_lister(
-                [
-                    {
-                        "filter": "ip",
-                        "network_comparison": {
-                            "source_fields": ["ip"],
-                            "target_field": "ip_results",
-                            "list_file_paths": ["bad_ips_1.list", "bad_ips_2.list"],
-                            "list_search_base_path": (
-                                f"{base_url}/tests/testdata/${{LOGPREP_LIST}}?ref=bla"
-                            ),
-                        },
-                    }
-                ]
-            )
-            rule = processor.rules[0]
-            assert (await _compare_sets(rule)) == {
-                "bad_ips_1.list": {IPv4Network("127.0.0.1/32")},
-                "bad_ips_2.list": {IPv4Network("2.2.2.2/32")},
-            }
-            assert endpoint1.call_count == 1
-            await HttpGetter(target=url1, protocol="http").scheduler.run_all()
-            assert endpoint1.call_count == 2
-            assert (await _compare_sets(rule)) == {
-                "bad_ips_1.list": {IPv4Network("1.1.1.1/32")},
-                "bad_ips_2.list": {IPv4Network("2.2.2.2/32")},
-            }
+        GetterConfig.load(str(http_getter_conf))
+        processor = await self._create_lister(
+            [
+                {
+                    "filter": "ip",
+                    "network_comparison": {
+                        "source_fields": ["ip"],
+                        "target_field": "ip_results",
+                        "list_file_paths": ["bad_ips_1.list", "bad_ips_2.list"],
+                        "list_search_base_path": (
+                            f"{base_url}/tests/testdata/${{LOGPREP_LIST}}?ref=bla"
+                        ),
+                    },
+                }
+            ]
+        )
+        rule = processor.rules[0]
+        assert (await _compare_sets(rule)) == {
+            "bad_ips_1.list": {IPv4Network("127.0.0.1/32")},
+            "bad_ips_2.list": {IPv4Network("2.2.2.2/32")},
+        }
+        assert endpoint1.call_count == 1
+        await HttpGetter(target=url1, protocol="http").scheduler.run_all()
+        assert endpoint1.call_count == 2
+        assert (await _compare_sets(rule)) == {
+            "bad_ips_1.list": {IPv4Network("1.1.1.1/32")},
+            "bad_ips_2.list": {IPv4Network("2.2.2.2/32")},
+        }
 
     async def test_dynamic_http_failure_does_not_mark_rule_failed(
         self,
@@ -495,40 +495,40 @@ class TestNetworkComparison(BaseProcessorTestCase[NetworkComparison]):
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps({url: {"refresh_interval": 10}}))
 
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            processor = await self._create_lister(
-                [
-                    {
-                        "filter": "ip",
-                        "network_comparison": {
-                            "source_fields": ["ip"],
-                            "target_field": "ip_results",
-                            "list_paths": {
-                                "FIRST_LIST": "shared_ips.list",
-                                "SECOND_LIST": "shared_ips.list",
-                            },
-                            "list_search_base_path": (
-                                f"{base_url}/tests/testdata/${{LOGPREP_LIST}}?ref=bla"
-                            ),
+        GetterConfig.load(str(http_getter_conf))
+        processor = await self._create_lister(
+            [
+                {
+                    "filter": "ip",
+                    "network_comparison": {
+                        "source_fields": ["ip"],
+                        "target_field": "ip_results",
+                        "list_paths": {
+                            "FIRST_LIST": "shared_ips.list",
+                            "SECOND_LIST": "shared_ips.list",
                         },
-                    }
-                ]
-            )
-            rule = processor.rules[0]
+                        "list_search_base_path": (
+                            f"{base_url}/tests/testdata/${{LOGPREP_LIST}}?ref=bla"
+                        ),
+                    },
+                }
+            ]
+        )
+        rule = processor.rules[0]
 
-            assert await _compare_sets(rule) == {
-                "FIRST_LIST": {IPv4Network("127.0.0.1/32")},
-                "SECOND_LIST": {IPv4Network("127.0.0.1/32")},
-            }
+        assert await _compare_sets(rule) == {
+            "FIRST_LIST": {IPv4Network("127.0.0.1/32")},
+            "SECOND_LIST": {IPv4Network("127.0.0.1/32")},
+        }
 
-            assert len(HttpGetter._target_to_data_caches[url].callbacks) == 1
+        assert len(HttpGetter._target_to_data_caches[url].callbacks) == 1
 
-            await HttpGetter(target=url, protocol="http").scheduler.run_all()
+        await HttpGetter(target=url, protocol="http").scheduler.run_all()
 
-            assert await _compare_sets(rule) == {
-                "FIRST_LIST": {IPv4Network("1.1.1.1/32")},
-                "SECOND_LIST": {IPv4Network("1.1.1.1/32")},
-            }
+        assert await _compare_sets(rule) == {
+            "FIRST_LIST": {IPv4Network("1.1.1.1/32")},
+            "SECOND_LIST": {IPv4Network("1.1.1.1/32")},
+        }
 
     async def test_has_async_io(self):
         assert self.object.has_asyncio() is True

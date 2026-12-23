@@ -1,6 +1,20 @@
 """This module contains errors related to ProcessorFactory."""
 
+from typing import Self
+
+from attrs import Attribute
+
 from logprep.abc.exceptions import LogprepException
+
+
+def _readable_message(error: Exception) -> str:
+    """
+    Return the message of an error without the details attrs validators attach to it.
+    attrs validators raise with their message followed by the attribute and further details.
+    """
+    if len(error.args) > 1 and isinstance(error.args[1], Attribute):
+        return str(error.args[0])
+    return str(error)
 
 
 class FactoryError(LogprepException):
@@ -9,6 +23,11 @@ class FactoryError(LogprepException):
 
 class InvalidConfigurationError(FactoryError):
     """Raise if configuration is invalid."""
+
+    @classmethod
+    def from_error(cls, context: str, error: Exception) -> Self:
+        """Create an error from a lower-level error, prefixed with what was being configured"""
+        return cls(f"{context}: {_readable_message(error)}")
 
 
 class InvalidResourcesError(InvalidConfigurationError):

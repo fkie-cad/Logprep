@@ -16,11 +16,10 @@ from logprep.abc.processor import Processor
 from logprep.factory import Factory
 from logprep.processor.base.exceptions import FieldExistsWarning
 from logprep.processor.generic_resolver.processor import GenericResolver
-from logprep.util.defaults import ENV_NAME_LOGPREP_GETTER_CONFIG
 from logprep.util.getter import HttpGetter
+from logprep.util.getter_config import GetterConfig
 from tests.conftest import FIELD_VALUE_TEST_CASES, normalize_test_cases
 from tests.unit.processor.base import BaseProcessorTestCase
-from tests.utils import mock_env
 
 EXAMPLE_URL = "http://localhost/resolve-mapping"
 
@@ -849,40 +848,40 @@ class TestGenericResolver(BaseProcessorTestCase):
         getter_file_content = {url: {"refresh_interval": 10}}
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            scheduler = HttpGetter(protocol="http", target=url).scheduler
-            self._load_rule(
-                {
-                    "filter": "to_resolve",
-                    "generic_resolver": {
-                        "field_mapping": {"to_resolve": "resolved"},
-                        "resolve_from_file": {
-                            "path": url,
-                            "pattern": r"\d*(?P<mapping>[a-z]+)\d*",
-                        },
-                        "overwrite_target": True,
+        GetterConfig.load(str(http_getter_conf))
+        scheduler = HttpGetter(protocol="http", target=url).scheduler
+        self._load_rule(
+            {
+                "filter": "to_resolve",
+                "generic_resolver": {
+                    "field_mapping": {"to_resolve": "resolved"},
+                    "resolve_from_file": {
+                        "path": url,
+                        "pattern": r"\d*(?P<mapping>[a-z]+)\d*",
                     },
-                }
-            )
+                    "overwrite_target": True,
+                },
+            }
+        )
 
-            expected_1 = {"to_resolve": "12ab34", "resolved": {"new1": "1"}}
-            expected_2 = {"to_resolve": "12ab34", "resolved": {"new1": "1", "new2": "2"}}
-            document = {"to_resolve": "12ab34"}
-            assert isinstance(self.object, Processor)
+        expected_1 = {"to_resolve": "12ab34", "resolved": {"new1": "1"}}
+        expected_2 = {"to_resolve": "12ab34", "resolved": {"new1": "1", "new2": "2"}}
+        document = {"to_resolve": "12ab34"}
+        assert isinstance(self.object, Processor)
 
-            self.object.setup()
+        self.object.setup()
 
-            self.object.process(document)
-            assert document == expected_1
+        self.object.process(document)
+        assert document == expected_1
 
-            HttpGetter.refresh()  # Try refresh, but no time to update yet
-            self.object.process(document)
-            assert document == expected_1
+        HttpGetter.refresh()  # Try refresh, but no time to update yet
+        self.object.process(document)
+        assert document == expected_1
 
-            assert isinstance(scheduler, Scheduler)
-            scheduler.run_all()  # Force update
-            self.object.process(document)
-            assert document == expected_2
+        assert isinstance(scheduler, Scheduler)
+        scheduler.run_all()  # Force update
+        self.object.process(document)
+        assert document == expected_2
 
     def test_resolve_dotted_src_and_dest_field_and_conflict_match(self):
         self._load_rule(

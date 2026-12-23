@@ -30,27 +30,27 @@ Processor Configuration
 """
 
 import logging
-import re
 import typing
 from datetime import timedelta
 from enum import IntEnum, auto
 from urllib.parse import urlsplit
 
 from attr import define, field, validators
-from dns.exception import Timeout, FormError, SyntaxError as DNSSyntaxError, TooBig, DNSException
-from dns.resolver import Resolver, NXDOMAIN, LifetimeTimeout, NoAnswer, NoNameservers
+from dns.exception import DNSException, FormError
+from dns.exception import SyntaxError as DNSSyntaxError
+from dns.exception import Timeout, TooBig
+from dns.resolver import NXDOMAIN, LifetimeTimeout, NoAnswer, NoNameservers, Resolver
 
 from logprep.abc.processor import Processor
 from logprep.metrics.metrics import CounterMetric
 from logprep.processor.base.exceptions import ProcessingWarning
 from logprep.processor.domain_resolver.rule import DomainResolverRule
-from logprep.util.cache import Cache, NOT_CACHED
+from logprep.util.cache import NOT_CACHED, Cache
 from logprep.util.hasher import SHA256Hasher
-from logprep.util.helper import get_dotted_field_value, JsonObject
+from logprep.util.helper import JsonObject, get_dotted_field_value
+from logprep.util.url.url import has_scheme
 
 logger = logging.getLogger("DomainResolver")
-
-SCHEME_PATTERN = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
 
 
 class FailureType(IntEnum):
@@ -283,7 +283,7 @@ class DomainResolver(Processor):
                 event,
             )
 
-        if not bool(SCHEME_PATTERN.match(domain_or_url_str)):
+        if not has_scheme(domain_or_url_str):
             domain_or_url_str = f"//{domain_or_url_str}"
         url = urlsplit(domain_or_url_str)
         domain = url.hostname

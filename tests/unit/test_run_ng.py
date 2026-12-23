@@ -15,6 +15,8 @@ from logprep import run_ng
 from logprep.ng.util.configuration import Configuration, InvalidConfigurationError
 from logprep.ng.util.defaults import EXITCODES
 from logprep.run_ng import cli
+from logprep.util.defaults import ENV_NAME_LOGPREP_GETTER_CONFIG
+from logprep.util.getter_config import GetterConfig
 from tests.utils import mock_env
 
 
@@ -197,3 +199,28 @@ class TestRunLogprepNGCli:
                 break
         else:
             assert False, "Expected log message not found"
+
+
+@mock.patch("logprep.run_ng.Registry")
+class TestGetterConfigLoading:
+    def setup_method(self):
+        self.cli_runner = CliRunner()
+
+    def test_cli_loads_getter_config(self, _, tmp_path):
+        path = tmp_path / "getters.json"
+        path.write_text('{"https://example.com/*": {"refresh_interval": 10}}')
+        GetterConfig.reset()
+        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(path)}):
+            result = self.cli_runner.invoke(cli, ["run", "--help"])
+        assert result.exit_code == 0, result.output
+        entry = GetterConfig.entry_for("https://example.com/data")
+        assert entry.refresh_interval == 10
+
+    @mock.patch("logprep.run_ng.logger")
+    def test_cli_exits_on_invalid_getter_config(self, mock_logger, _, tmp_path):
+        path = tmp_path / "getters.json"
+        path.write_text('{"https://example.com/*": {"refresh_interval": -1}}')
+        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(path)}):
+            result = self.cli_runner.invoke(cli, ["run", "--help"])
+        assert result.exit_code == EXITCODES.CONFIGURATION_ERROR
+        assert mock_logger.error.call_args[0][0] == "Failed to load getter config: %s"

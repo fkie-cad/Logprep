@@ -456,7 +456,9 @@ class LoggerConfig:
             if "level" in logger_config:
                 if logger_name == "root":
                     logger.warning(
-                        f"setting loggers.root.level is discouraged as this value is being overwritten by the global (default) level ({self.level})"
+                        "setting loggers.root.level is discouraged as this value"
+                        " is being overwritten by the global (default) level (%s)",
+                        self.level,
                     )
 
                 merged_logger_config.update({"level": logger_config["level"]})
@@ -790,13 +792,9 @@ class Configuration:
             config_getter = GetterFactory.from_string(config_path)
             config_dict = await config_getter.get_dict()
             config = Configuration(**(config_dict | {"getter": config_getter}))
-        except TypeError as error:
-            raise InvalidConfigurationError(
-                f"Invalid configuration file: {config_path} {error.args[0]}"
-            ) from error
-        except ValueError as error:
-            raise InvalidConfigurationError(
-                f"Invalid configuration file: {config_path} {str(error)}"
+        except (TypeError, ValueError) as error:
+            raise InvalidConfigurationError.from_error(
+                f"Invalid configuration file: {config_path}", error
             ) from error
         config._configs = (config,)
         return config

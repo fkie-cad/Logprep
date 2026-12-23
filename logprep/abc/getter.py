@@ -3,11 +3,12 @@
 import json
 import logging
 from abc import ABC, abstractmethod
-from typing import Iterable, TypeAlias
+from typing import Iterable, Self, TypeAlias
 
 from attrs import define, field, validators
 from ruamel.yaml import YAML, YAMLError
 
+from logprep.abc.exceptions import LogprepException
 from logprep.util.environ import ENV_VARS, EnvTemplate
 from logprep.util.helper import FieldValue
 
@@ -16,6 +17,20 @@ yaml = YAML(typ="safe", pure=True)
 
 
 ContentType: TypeAlias = str
+
+
+class GetterNotFoundError(LogprepException):
+    """Is raised if getter is not found."""
+
+
+class RefreshableGetterError(LogprepException):
+    """Is raised if refreshable getter could not update a value."""
+
+    @classmethod
+    def from_error(cls, uri: str, error: Exception) -> Self:
+        """Create an error naming the target and the cause"""
+        # the given error might not have a proper message -> fallback to error name
+        return cls(f"{uri}: {str(error) or type(error).__name__}")
 
 
 @define(kw_only=True)
