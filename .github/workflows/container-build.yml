@@ -28,7 +28,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Set up Docker
-        uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # https://github.com/docker/setup-docker-action/releases/tag/v5.7.0
+        uses: docker/setup-docker-action@73d4724fbf5a35e09681793722cf06186c27f833 # https://github.com/docker/setup-docker-action/releases/tag/v5.8.0
         with:
           daemon-config: |
             {
@@ -41,7 +41,7 @@ jobs:
         with:
           version: "0.11.6"
       - name: Set up Nix
-        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # https://github.com/cachix/install-nix-action/releases/tag/v32.1.0
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # https://github.com/cachix/install-nix-action/releases/tag/v32.1.1
       - name: Generate Image Tags
         id: image-tag
         env:
