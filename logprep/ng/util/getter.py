@@ -23,7 +23,7 @@ import aiohttp
 from attrs import define, field, validators
 from urllib3 import Retry
 
-from logprep.abc.exceptions import LogprepException
+from logprep.abc.getter import GetterNotFoundError, RefreshableGetterError
 from logprep.ng.abc.getter import ContentType, Getter
 from logprep.util.async_scheduler import AsyncScheduler
 from logprep.util.credentials import (
@@ -44,22 +44,6 @@ rg_logger = logging.getLogger("RefreshableGetter")
 
 AsyncCallback: TypeAlias = Callable[..., Awaitable[Any]]
 CleanupCallback: TypeAlias = Callable[..., None]
-
-
-class GetterNotFoundError(LogprepException):
-    """Is raised if getter is not found"""
-
-    def __init__(self, message) -> None:
-        if message:
-            super().__init__(message)
-
-
-class RefreshableGetterError(LogprepException):
-    """Is raised if refreshable getter could not update a value"""
-
-    def __init__(self, message) -> None:
-        if message:
-            super().__init__(message)
 
 
 class GetterFactory:
@@ -897,7 +881,7 @@ class HttpGetter(RefreshableGetter):
         try:
             session = await self._get_aiohttp_session()
         except (aiohttp.ClientError, TimeoutError, TlsConfigurationError) as error:
-            raise RefreshableGetterError(str(error)) from error
+            raise RefreshableGetterError.from_error(self.uri, error) from error
 
         retry_config = self._get_retry_config()
         max_retries = retry_config.total if isinstance(retry_config.total, int) else 0
@@ -943,7 +927,7 @@ class HttpGetter(RefreshableGetter):
                     return content, content_type, response.status
 
             except aiohttp.ClientConnectorCertificateError as error:
-                raise RefreshableGetterError(str(error)) from error
+                raise RefreshableGetterError.from_error(self.uri, error) from error
             except (
                 aiohttp.ClientConnectionError,
                 aiohttp.ClientPayloadError,
@@ -951,18 +935,17 @@ class HttpGetter(RefreshableGetter):
             ) as error:
                 if attempt < max_retries:
                     continue
-                raise RefreshableGetterError(str(error)) from error
+                raise RefreshableGetterError.from_error(self.uri, error) from error
             except aiohttp.ClientError as error:
-                raise RefreshableGetterError(str(error)) from error
+                raise RefreshableGetterError.from_error(self.uri, error) from error
 
         raise RuntimeError("Unexpected retry state")
 
-    @staticmethod
-    def _handle_http_error(error: aiohttp.ClientResponseError) -> None:
+    def _handle_http_error(self, error: aiohttp.ClientResponseError) -> None:
         if error.status != 401:
-            raise RefreshableGetterError(str(error)) from error
+            raise RefreshableGetterError.from_error(self.uri, error) from error
         if ENV_VARS.get(ENV_NAME_LOGPREP_CREDENTIALS_FILE):
-            raise RefreshableGetterError(str(error)) from error
+            raise RefreshableGetterError.from_error(self.uri, error) from error
         raise CredentialsEnvNotFoundError(
             (
                 "Credentials file not found. Please set the environment variable "

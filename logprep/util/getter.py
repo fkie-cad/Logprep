@@ -24,8 +24,12 @@ from attrs import define, field, validators
 from requests import Response
 from schedule import Scheduler
 
-from logprep.abc.exceptions import LogprepException
-from logprep.abc.getter import ContentType, Getter
+from logprep.abc.getter import (
+    ContentType,
+    Getter,
+    GetterNotFoundError,
+    RefreshableGetterError,
+)
 from logprep.util.credentials import (
     Credentials,
     CredentialsEnvNotFoundError,
@@ -40,22 +44,6 @@ from logprep.util.environ import ENV_VARS
 logger = logging.getLogger("Getter")
 
 rg_logger = logging.getLogger("RefreshableGetter")
-
-
-class GetterNotFoundError(LogprepException):
-    """Is raised if getter is not found."""
-
-    def __init__(self, message) -> None:
-        if message:
-            super().__init__(message)
-
-
-class RefreshableGetterError(LogprepException):
-    """Is raised if refreshable getter could not update a value."""
-
-    def __init__(self, message) -> None:
-        if message:
-            super().__init__(message)
 
 
 class GetterFactory:
@@ -679,7 +667,7 @@ class HttpGetter(RefreshableGetter):
             session = self._get_requests_session()
             resp = session.get(url=self.uri, timeout=5, allow_redirects=True, headers=self._headers)
         except requests.exceptions.RequestException as error:
-            raise RefreshableGetterError(str(error)) from error
+            raise RefreshableGetterError.from_error(self.uri, error) from error
         try:
             resp.raise_for_status()
         except requests.exceptions.HTTPError as error:
@@ -701,12 +689,11 @@ class HttpGetter(RefreshableGetter):
         session = creds.get_session() if creds else requests.Session()
         return session
 
-    @staticmethod
-    def _handle_http_error(error: requests.exceptions.HTTPError):
+    def _handle_http_error(self, error: requests.exceptions.HTTPError) -> None:
         if not error.response.status_code == 401:
-            raise RefreshableGetterError(str(error)) from error
+            raise RefreshableGetterError.from_error(self.uri, error) from error
         if ENV_VARS.get(ENV_NAME_LOGPREP_CREDENTIALS_FILE):
-            raise RefreshableGetterError(str(error)) from error
+            raise RefreshableGetterError.from_error(self.uri, error) from error
         raise CredentialsEnvNotFoundError(
             (
                 "Credentials file not found. Please set the environment variable "
