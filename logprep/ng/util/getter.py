@@ -39,6 +39,9 @@ logger = logging.getLogger("Getter")
 
 rg_logger = logging.getLogger("RefreshableGetter")
 
+# resolved once, as looking up the version reads the package metadata from disk
+_USER_AGENT = f"Logprep version {version('logprep')}"
+
 AsyncCallback: TypeAlias = Callable[..., Awaitable[Any]]
 CleanupCallback: TypeAlias = Callable[..., None]
 
@@ -703,7 +706,7 @@ class HttpGetter(RefreshableGetter):
     _headers: dict = field(validator=validators.instance_of(dict), factory=dict)
 
     def __attrs_post_init__(self) -> None:
-        self._headers |= {"User-Agent": f"Logprep version {version('logprep')}"}
+        self._headers |= {"User-Agent": _USER_AGENT}
         if "@" in urlsplit(self.uri).netloc:
             raise NotImplementedError(
                 "Basic auth credentials via commandline are not supported. "
