@@ -18,7 +18,7 @@ from logprep.ng.util.getter import (
     refresh_getters,
 )
 from logprep.processor.base.exceptions import ProcessingWarning
-from logprep.util.defaults import ENV_NAME_LOGPREP_GETTER_CONFIG
+from logprep.util.getter_config import GetterConfig
 from tests.unit.ng.processor.base import BaseProcessorTestCase
 from tests.unit.processor.list_comparison.test_list_comparison import (
     HTTP_DYNAMIC_BASE_PATH,
@@ -354,22 +354,22 @@ class TestListComparison(BaseProcessorTestCase[ListComparison]):
         http_getter_conf = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps({url: {"refresh_interval": 10}}))
 
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            processor = await self._create_lister(
-                [
-                    {
-                        "filter": "user",
-                        "list_comparison": {
-                            "source_fields": ["user"],
-                            "target_field": "user_results",
-                            "list_file_paths": ["bad_users.list"],
-                            "list_search_base_path": (f"{base_url}/{path}/${{LOGPREP_LIST}}"),
-                        },
-                    }
-                ]
-            )
-            rule = processor.rules[0]
-            assert await _compare_sets(rule) == {"bad_users.list": {"Franz", "Heinz", "Hans"}}
+        GetterConfig.load(str(http_getter_conf))
+        processor = await self._create_lister(
+            [
+                {
+                    "filter": "user",
+                    "list_comparison": {
+                        "source_fields": ["user"],
+                        "target_field": "user_results",
+                        "list_file_paths": ["bad_users.list"],
+                        "list_search_base_path": (f"{base_url}/{path}/${{LOGPREP_LIST}}"),
+                    },
+                }
+            ]
+        )
+        rule = processor.rules[0]
+        assert await _compare_sets(rule) == {"bad_users.list": {"Franz", "Heinz", "Hans"}}
 
     @responses.activate
     async def test_resolves_dynamic_http_template_from_event_lazily(self, provision_context):
@@ -394,7 +394,6 @@ class TestListComparison(BaseProcessorTestCase[ListComparison]):
                 }
             ]
         )
-        rule = processor.rules[0]
 
         assert endpoint.call_count == 0
 
@@ -934,9 +933,8 @@ class TestListComparison(BaseProcessorTestCase[ListComparison]):
         shared = HttpGetter._target_to_data_caches[url]
 
         assert shared.last_called is not None
-        assert shared.timeout_interval is not None
 
-        shared.last_called -= shared.timeout_interval + 1
+        shared.last_called -= shared.config.timeout_interval + 1
 
         await refresh_getters()
 
@@ -1116,38 +1114,36 @@ class TestListComparison(BaseProcessorTestCase[ListComparison]):
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps({url: {"refresh_interval": 1}}))
 
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            processor = await self._create_lister(
-                [
-                    {
-                        "filter": "user",
-                        "list_comparison": {
-                            "source_fields": ["user"],
-                            "target_field": "user_results",
-                            "list_file_paths": [list_name],
-                            "list_search_base_path": (
-                                f"{base_url}/{path}/${{LOGPREP_LIST}}?ref=bla"
-                            ),
-                        },
-                    }
-                ]
-            )
-            rule = processor.rules[0]
+        GetterConfig.load(str(http_getter_conf))
+        processor = await self._create_lister(
+            [
+                {
+                    "filter": "user",
+                    "list_comparison": {
+                        "source_fields": ["user"],
+                        "target_field": "user_results",
+                        "list_file_paths": [list_name],
+                        "list_search_base_path": (f"{base_url}/{path}/${{LOGPREP_LIST}}?ref=bla"),
+                    },
+                }
+            ]
+        )
+        rule = processor.rules[0]
 
-            document = {"user": "Foo"}
-            await processor.process(LogEvent(document, original=b"", input_meta=InputMeta()))
+        document = {"user": "Foo"}
+        await processor.process(LogEvent(document, original=b"", input_meta=InputMeta()))
 
-            assert isinstance(rule.data_error, InvalidResourcesError)
-            assert document == {"user": "Foo", "tags": ["_list_comparison_failure"]}
-            assert endpoint.call_count == 4
+        assert isinstance(rule.data_error, InvalidResourcesError)
+        assert document == {"user": "Foo", "tags": ["_list_comparison_failure"]}
+        assert endpoint.call_count == 4
 
-            getter = HttpGetter(target=url, protocol="http")
-            await getter._refresh()
+        getter = HttpGetter(target=url, protocol="http")
+        await getter._refresh()
 
-            assert endpoint.call_count == 5
-            assert await _compare_sets(rule) == {list_name: {"Foo"}}
+        assert endpoint.call_count == 5
+        assert await _compare_sets(rule) == {list_name: {"Foo"}}
 
-            assert rule.data_error is None
+        assert rule.data_error is None
 
     async def test_has_async_io(self):
         assert self.object.has_asyncio() is True

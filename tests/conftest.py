@@ -39,6 +39,7 @@ from logprep.registry import Registry
 from logprep.util.defaults import ENV_NAME_LOGPREP_GETTER_CONFIG
 from logprep.util.environ import _ENV_SNAPSHOT
 from logprep.util.getter import RefreshableGetter
+from logprep.util.getter_config import GetterConfig
 from logprep.util.helper import MISSING
 from tests.benchmark import Benchmark, BenchmarkSettings
 from tests.unit.ng.processor.base import (
@@ -71,7 +72,8 @@ def clear_prometheus_registry():
 
 @pytest.fixture(autouse=True)
 async def clear_getter_cache():
-    """Clear legacy and NG getter caches and close shared HTTP sessions."""
+    """Load an empty getter config, clear getter caches and close shared HTTP sessions."""
+    GetterConfig.load(None)
     RefreshableGetter.reset()
     NGRefreshableGetter.reset()
 
@@ -79,6 +81,7 @@ async def clear_getter_cache():
 
     NGRefreshableGetter.reset()
     NGHttpGetter._credentials_registry.clear()  # pylint: disable=protected-access
+    GetterConfig.reset()
 
 
 def pytest_sessionstart(session):  # pylint: disable=unused-argument

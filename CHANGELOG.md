@@ -1,11 +1,14 @@
 ## Upcoming Changes
 ### Breaking
+* getter: load `LOGPREP_GETTER_CONFIG` once at startup and reject invalid/unknown entries
 
 ### Features
 
 ### Improvements
 
 ### Bugfix
+* getter: fix handling of targets containing `@` or `://` in their payload
+* getter: reject http(s) targets with an invalid host or a user name on creation instead of on first access
 
 ## 24.0.0
 ### Breaking

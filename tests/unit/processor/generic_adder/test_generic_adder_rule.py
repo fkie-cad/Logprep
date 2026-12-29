@@ -10,9 +10,8 @@ import responses
 
 from logprep.factory_error import InvalidResourcesError
 from logprep.processor.generic_adder.rule import GenericAdderRule, UriConfig
-from logprep.util.defaults import ENV_NAME_LOGPREP_GETTER_CONFIG
 from logprep.util.getter import GetterFactory, HttpGetter
-from tests.utils import mock_env
+from logprep.util.getter_config import GetterConfig
 
 
 @pytest.fixture(name="rule_definition")
@@ -341,24 +340,24 @@ class TestGenericAdderRule:
             }
         )
 
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(getter_config)}):
-            rule.init_generic_adder()
-            assert rule.add({"tenant": "acme"}) == {"enrichment": {"value": 1}}
-            getter = GetterFactory.from_string(url)
-            assert isinstance(getter, HttpGetter)
-            assert getter.scheduler is not None
+        GetterConfig.load(str(getter_config))
+        rule.init_generic_adder()
+        assert rule.add({"tenant": "acme"}) == {"enrichment": {"value": 1}}
+        getter = GetterFactory.from_string(url)
+        assert isinstance(getter, HttpGetter)
+        assert getter.scheduler is not None
 
-            responses.replace(responses.GET, url, status=500)
-            getter.scheduler.run_all()
+        responses.replace(responses.GET, url, status=500)
+        getter.scheduler.run_all()
 
-            assert rule.add({"tenant": "acme"}) == {"enrichment": {"value": 1}}
-            assert rule.data_error is None
+        assert rule.add({"tenant": "acme"}) == {"enrichment": {"value": 1}}
+        assert rule.data_error is None
 
-            responses.replace(responses.GET, url, json={"value": 2})
-            getter.scheduler.run_all()
+        responses.replace(responses.GET, url, json={"value": 2})
+        getter.scheduler.run_all()
 
-            assert rule.add({"tenant": "acme"}) == {"enrichment": {"value": 2}}
-            assert rule.data_error is None
+        assert rule.add({"tenant": "acme"}) == {"enrichment": {"value": 2}}
+        assert rule.data_error is None
 
     @responses.activate
     def test_static_uri_refresh_failures_are_aggregated_and_recover(self, tmp_path):
@@ -387,46 +386,46 @@ class TestGenericAdderRule:
             }
         )
 
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(getter_config)}):
-            rule.init_generic_adder()
-            first_getter = GetterFactory.from_string(first_url)
-            second_getter = GetterFactory.from_string(second_url)
-            assert isinstance(first_getter, HttpGetter)
-            assert isinstance(second_getter, HttpGetter)
-            assert first_getter.scheduler is not None
-            assert second_getter.scheduler is not None
+        GetterConfig.load(str(getter_config))
+        rule.init_generic_adder()
+        first_getter = GetterFactory.from_string(first_url)
+        second_getter = GetterFactory.from_string(second_url)
+        assert isinstance(first_getter, HttpGetter)
+        assert isinstance(second_getter, HttpGetter)
+        assert first_getter.scheduler is not None
+        assert second_getter.scheduler is not None
 
-            responses.replace(
-                responses.GET,
-                first_url,
-                body="{invalid",
-                content_type="application/json",
-            )
-            responses.replace(
-                responses.GET,
-                second_url,
-                body="{invalid",
-                content_type="application/json",
-            )
-            first_getter.scheduler.run_all()
-            second_getter.scheduler.run_all()
+        responses.replace(
+            responses.GET,
+            first_url,
+            body="{invalid",
+            content_type="application/json",
+        )
+        responses.replace(
+            responses.GET,
+            second_url,
+            body="{invalid",
+            content_type="application/json",
+        )
+        first_getter.scheduler.run_all()
+        second_getter.scheduler.run_all()
 
-            assert isinstance(rule.data_error, InvalidResourcesError)
+        assert isinstance(rule.data_error, InvalidResourcesError)
 
-            responses.replace(responses.GET, first_url, json={"value": 3})
-            first_getter.scheduler.run_all()
+        responses.replace(responses.GET, first_url, json={"value": 3})
+        first_getter.scheduler.run_all()
 
-            assert rule.data_error is not None
-            assert isinstance(rule.data_error, InvalidResourcesError)
+        assert rule.data_error is not None
+        assert isinstance(rule.data_error, InvalidResourcesError)
 
-            responses.replace(responses.GET, second_url, json={"value": 4})
-            second_getter.scheduler.run_all()
+        responses.replace(responses.GET, second_url, json={"value": 4})
+        second_getter.scheduler.run_all()
 
-            assert rule.data_error is None
-            assert rule.add({}) == {
-                "first": {"value": 3},
-                "second": {"value": 4},
-            }
+        assert rule.data_error is None
+        assert rule.add({}) == {
+            "first": {"value": 3},
+            "second": {"value": 4},
+        }
 
     @pytest.mark.parametrize(
         "testcase, other_rule_definition, is_equal",
@@ -543,15 +542,15 @@ class TestGenericAdderRule:
         getter_file_content = {url: {"refresh_interval": 10}}
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            scheduler = HttpGetter(protocol="http", target=url).scheduler
-            rule = GenericAdderRule.create_from_dict(rule_definition)
-            rule.init_generic_adder()
-            assert rule.add({}) == expected_1
-            HttpGetter.refresh()
-            assert rule.add({}) == expected_1
-            scheduler.run_all()
-            assert rule.add({}) == expected_2
-            assert rule.add({}) == expected_2
-            scheduler.run_all()
-            assert rule.add({}) == expected_3
+        GetterConfig.load(str(http_getter_conf))
+        scheduler = HttpGetter(protocol="http", target=url).scheduler
+        rule = GenericAdderRule.create_from_dict(rule_definition)
+        rule.init_generic_adder()
+        assert rule.add({}) == expected_1
+        HttpGetter.refresh()
+        assert rule.add({}) == expected_1
+        scheduler.run_all()
+        assert rule.add({}) == expected_2
+        assert rule.add({}) == expected_2
+        scheduler.run_all()
+        assert rule.add({}) == expected_3

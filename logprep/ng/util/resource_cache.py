@@ -213,7 +213,7 @@ class ResourceCache(Generic[T]):
     ) -> CacheItem[T]:
         try:
             getter = GetterFactory.from_string(resolved_uri, expand_env=False)
-        except GetterNotFoundError as exc:
+        except (GetterNotFoundError, NotImplementedError, ValueError) as exc:
             return CacheItem[T](
                 raw_uri=raw_uri,
                 resolved_uri=resolved_uri,
