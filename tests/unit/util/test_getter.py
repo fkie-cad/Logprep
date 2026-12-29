@@ -24,7 +24,6 @@ from ruamel.yaml import YAML, YAMLError
 from logprep.util.credentials import Credentials, CredentialsEnvNotFoundError
 from logprep.util.defaults import (
     ENV_NAME_LOGPREP_CREDENTIALS_FILE,
-    ENV_NAME_LOGPREP_GETTER_CONFIG,
 )
 from logprep.util.getter import (
     FileGetter,
@@ -35,6 +34,7 @@ from logprep.util.getter import (
     RefreshableGetterError,
     refresh_getters,
 )
+from logprep.util.getter_config import GetterConfig
 from tests.utils import mock_env
 
 yaml = YAML(pure=True, typ="safe")
@@ -795,40 +795,16 @@ class TestHttpGetter:
         getter_file_content = {"${zws}/api/.*": {"refresh_interval": 0}}
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            http_getter: HttpGetter = GetterFactory.from_string(url)
-            assert http_getter.cache is None
-            return_content_1 = http_getter.get_json()
-            assert _get_cache_as_json(http_getter) == return_content_1
-            return_content_2 = http_getter.get_json()
-            assert _get_cache_as_json(http_getter) == return_content_2
-            assert return_content_1 == mock_response_1
-            assert return_content_2 == mock_response_2
-            responses.assert_call_count(url, 2)
-
-    @responses.activate
-    def test_get_raw_raises_exception_if_refresh_interval_is_negative(self, tmp_path):
-        target = f"{uuid.uuid4()}/bar"
-        url = f"https://{target}"
-
-        getter_file_content = {target: {"refresh_interval": -1}}
-        http_getter_conf: Path = tmp_path / "http_getter.json"
-        http_getter_conf.write_text(json.dumps(getter_file_content))
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            with pytest.raises(ValueError, match=r"'refresh_interval' must be >= 0: -1"):
-                GetterFactory.from_string(url)
-
-    @responses.activate
-    def test_get_raw_raises_exception_if_timeout_interval_is_negative(self, tmp_path):
-        target = f"{uuid.uuid4()}/bar"
-        url = f"https://{target}"
-
-        getter_file_content = {target: {"timeout_interval": -1}}
-        http_getter_conf: Path = tmp_path / "http_getter.json"
-        http_getter_conf.write_text(json.dumps(getter_file_content))
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            with pytest.raises(ValueError, match=r"'timeout_interval' must be >= 0: -1"):
-                GetterFactory.from_string(url)
+        GetterConfig.load(str(http_getter_conf))
+        http_getter: HttpGetter = GetterFactory.from_string(url)
+        assert http_getter.cache is None
+        return_content_1 = http_getter.get_json()
+        assert _get_cache_as_json(http_getter) == return_content_1
+        return_content_2 = http_getter.get_json()
+        assert _get_cache_as_json(http_getter) == return_content_2
+        assert return_content_1 == mock_response_1
+        assert return_content_2 == mock_response_2
+        responses.assert_call_count(url, 2)
 
     @responses.activate
     def test_get_raw_sets_cache_before_job_runs_if_cache_is_not_initialized(self, tmp_path):
@@ -839,16 +815,16 @@ class TestHttpGetter:
         getter_file_content = {target: {"refresh_interval": 100}}
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            http_getter: HttpGetter = GetterFactory.from_string(url)
-            assert len(http_getter.scheduler.jobs) == 1
-            assert http_getter.scheduler.jobs[0].interval == 100
+        GetterConfig.load(str(http_getter_conf))
+        http_getter: HttpGetter = GetterFactory.from_string(url)
+        assert len(http_getter.scheduler.jobs) == 1
+        assert http_getter.scheduler.jobs[0].interval == 100
 
-            assert http_getter.cache is None
-            return_content_1 = http_getter.get_json()
-            assert _get_cache_as_json(http_getter) == return_content_1
-            assert return_content_1 == {"key": "the content"}
-            responses.assert_call_count(url, 1)
+        assert http_getter.cache is None
+        return_content_1 = http_getter.get_json()
+        assert _get_cache_as_json(http_getter) == return_content_1
+        assert return_content_1 == {"key": "the content"}
+        responses.assert_call_count(url, 1)
 
     @responses.activate
     def test_getter_from_dict_twice_with_refresh_timer_updates_cache_once_with_json(self, tmp_path):
@@ -860,20 +836,20 @@ class TestHttpGetter:
         getter_file_content = {target: {"refresh_interval": 1}}
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            http_getter: HttpGetter = GetterFactory.from_string(url)
+        GetterConfig.load(str(http_getter_conf))
+        http_getter: HttpGetter = GetterFactory.from_string(url)
 
-            assert len(http_getter.scheduler.jobs) == 1
-            assert http_getter.scheduler.jobs[0].interval == 1
+        assert len(http_getter.scheduler.jobs) == 1
+        assert http_getter.scheduler.jobs[0].interval == 1
 
-            assert http_getter.cache is None
-            return_content_1 = http_getter.get_json()
-            http_getter.scheduler.run_all()
-            return_content_2 = http_getter.get_json()
-            assert return_content_1 == {"key": "the content 1"}
-            assert return_content_2 == {"key": "the content 2"}
-            assert _get_cache_as_json(http_getter) == return_content_2
-            responses.assert_call_count(url, 2)
+        assert http_getter.cache is None
+        return_content_1 = http_getter.get_json()
+        http_getter.scheduler.run_all()
+        return_content_2 = http_getter.get_json()
+        assert return_content_1 == {"key": "the content 1"}
+        assert return_content_2 == {"key": "the content 2"}
+        assert _get_cache_as_json(http_getter) == return_content_2
+        responses.assert_call_count(url, 2)
 
     @responses.activate
     def test_getter_from_dict_twice_with_refresh_timer_updates_cache_once_with_yaml(self, tmp_path):
@@ -885,20 +861,20 @@ class TestHttpGetter:
         getter_file_content = {target: {"refresh_interval": 1}}
         http_getter_conf: Path = tmp_path / "http_getter.yaml"
         http_getter_conf.write_text(json.dumps(getter_file_content))
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            http_getter: HttpGetter = GetterFactory.from_string(url)
+        GetterConfig.load(str(http_getter_conf))
+        http_getter: HttpGetter = GetterFactory.from_string(url)
 
-            assert len(http_getter.scheduler.jobs) == 1
-            assert http_getter.scheduler.jobs[0].interval == 1
+        assert len(http_getter.scheduler.jobs) == 1
+        assert http_getter.scheduler.jobs[0].interval == 1
 
-            assert http_getter.cache is None
-            return_content_1 = http_getter.get_json()
-            http_getter.scheduler.run_all()
-            return_content_2 = http_getter.get_json()
-            assert return_content_1 == {"key": "the content 1"}
-            assert return_content_2 == {"key": "the content 2"}
-            assert _get_cache_as_json(http_getter) == return_content_2
-            responses.assert_call_count(url, 2)
+        assert http_getter.cache is None
+        return_content_1 = http_getter.get_json()
+        http_getter.scheduler.run_all()
+        return_content_2 = http_getter.get_json()
+        assert return_content_1 == {"key": "the content 1"}
+        assert return_content_2 == {"key": "the content 2"}
+        assert _get_cache_as_json(http_getter) == return_content_2
+        responses.assert_call_count(url, 2)
 
     @responses.activate
     def test_getter_from_dict_three_times_with_refresh_timer_updates_cache_once(self, tmp_path):
@@ -911,21 +887,21 @@ class TestHttpGetter:
         getter_file_content = {target: {"refresh_interval": 1}}
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            http_getter: HttpGetter = GetterFactory.from_string(url)
-            assert len(http_getter.scheduler.jobs) == 1
-            assert http_getter.scheduler.jobs[0].interval == 1
+        GetterConfig.load(str(http_getter_conf))
+        http_getter: HttpGetter = GetterFactory.from_string(url)
+        assert len(http_getter.scheduler.jobs) == 1
+        assert http_getter.scheduler.jobs[0].interval == 1
 
-            assert http_getter.cache is None
-            return_content_1 = http_getter.get_json()
-            http_getter.scheduler.run_all()
-            return_content_2 = http_getter.get_json()
-            return_content_3 = http_getter.get_json()
-            assert return_content_1 == {"key": "the content 1"}
-            assert return_content_2 == {"key": "the content 2"}
-            assert return_content_3 == {"key": "the content 2"}
-            assert _get_cache_as_json(http_getter) == return_content_2
-            responses.assert_call_count(url, 2)
+        assert http_getter.cache is None
+        return_content_1 = http_getter.get_json()
+        http_getter.scheduler.run_all()
+        return_content_2 = http_getter.get_json()
+        return_content_3 = http_getter.get_json()
+        assert return_content_1 == {"key": "the content 1"}
+        assert return_content_2 == {"key": "the content 2"}
+        assert return_content_3 == {"key": "the content 2"}
+        assert _get_cache_as_json(http_getter) == return_content_2
+        responses.assert_call_count(url, 2)
 
     @responses.activate
     def test_getter_from_dict_three_times_with_refresh_timer_updates_cache_twice(self, tmp_path):
@@ -938,22 +914,22 @@ class TestHttpGetter:
         getter_file_content = {target: {"refresh_interval": 1}}
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            http_getter: HttpGetter = GetterFactory.from_string(url)
-            assert len(http_getter.scheduler.jobs) == 1
-            assert http_getter.scheduler.jobs[0].interval == 1
+        GetterConfig.load(str(http_getter_conf))
+        http_getter: HttpGetter = GetterFactory.from_string(url)
+        assert len(http_getter.scheduler.jobs) == 1
+        assert http_getter.scheduler.jobs[0].interval == 1
 
-            assert http_getter.cache is None
-            return_content_1 = http_getter.get_json()
-            http_getter.scheduler.run_all()
-            return_content_2 = http_getter.get_json()
-            http_getter.scheduler.run_all()
-            return_content_3 = http_getter.get_json()
-            assert return_content_1 == {"key": "the content 1"}
-            assert return_content_2 == {"key": "the content 2"}
-            assert return_content_3 == {"key": "the content 3"}
-            assert _get_cache_as_json(http_getter) == return_content_3
-            responses.assert_call_count(url, 3)
+        assert http_getter.cache is None
+        return_content_1 = http_getter.get_json()
+        http_getter.scheduler.run_all()
+        return_content_2 = http_getter.get_json()
+        http_getter.scheduler.run_all()
+        return_content_3 = http_getter.get_json()
+        assert return_content_1 == {"key": "the content 1"}
+        assert return_content_2 == {"key": "the content 2"}
+        assert return_content_3 == {"key": "the content 3"}
+        assert _get_cache_as_json(http_getter) == return_content_3
+        responses.assert_call_count(url, 3)
 
     @responses.activate
     def test_getter_two_getters_with_different_urls_have_different_targets(self):
@@ -979,27 +955,27 @@ class TestHttpGetter:
         getter_file_content = {target: {"refresh_interval": 10}}
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            http_getter_1: HttpGetter = GetterFactory.from_string(url)
-            http_getter_2: HttpGetter = GetterFactory.from_string(url)
+        GetterConfig.load(str(http_getter_conf))
+        http_getter_1: HttpGetter = GetterFactory.from_string(url)
+        http_getter_2: HttpGetter = GetterFactory.from_string(url)
 
-            assert len(http_getter_1.scheduler.jobs) == 1
-            assert http_getter_1.scheduler.jobs[0].interval == 10
+        assert len(http_getter_1.scheduler.jobs) == 1
+        assert http_getter_1.scheduler.jobs[0].interval == 10
 
-            assert http_getter_1.cache is None
-            assert http_getter_2.cache is None
+        assert http_getter_1.cache is None
+        assert http_getter_2.cache is None
 
-            return_content_1 = http_getter_1.get_json()
-            http_getter_1.scheduler.run_all()
-            return_content_2 = http_getter_2.get_json()
+        return_content_1 = http_getter_1.get_json()
+        http_getter_1.scheduler.run_all()
+        return_content_2 = http_getter_2.get_json()
 
-            assert _get_cache_as_json(http_getter_1) == return_content_2
-            assert _get_cache_as_json(http_getter_2) == return_content_2
+        assert _get_cache_as_json(http_getter_1) == return_content_2
+        assert _get_cache_as_json(http_getter_2) == return_content_2
 
-            assert return_content_1 == {"key": "the content 1"}
-            assert return_content_2 == {"key": "the content 2"}
+        assert return_content_1 == {"key": "the content 1"}
+        assert return_content_2 == {"key": "the content 2"}
 
-            responses.assert_call_count(url, 2)
+        responses.assert_call_count(url, 2)
 
     @responses.activate
     def test_getter_from_dict_with_two_getters_different_url_schedules_separately(self, tmp_path):
@@ -1019,31 +995,31 @@ class TestHttpGetter:
         }
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            http_getter_1: HttpGetter = GetterFactory.from_string(url_1)
-            http_getter_2: HttpGetter = GetterFactory.from_string(url_2)
+        GetterConfig.load(str(http_getter_conf))
+        http_getter_1: HttpGetter = GetterFactory.from_string(url_1)
+        http_getter_2: HttpGetter = GetterFactory.from_string(url_2)
 
-            assert http_getter_1.cache is None
-            assert http_getter_2.cache is None
+        assert http_getter_1.cache is None
+        assert http_getter_2.cache is None
 
-            return_content_1_1 = http_getter_1.get_json()
-            assert _get_cache_as_json(http_getter_1) == return_content_1_1
-            http_getter_1.scheduler.run_all()
-            return_content_1_2 = http_getter_1.get_json()
-            assert _get_cache_as_json(http_getter_1) == return_content_1_2
+        return_content_1_1 = http_getter_1.get_json()
+        assert _get_cache_as_json(http_getter_1) == return_content_1_1
+        http_getter_1.scheduler.run_all()
+        return_content_1_2 = http_getter_1.get_json()
+        assert _get_cache_as_json(http_getter_1) == return_content_1_2
 
-            return_content_2_1 = http_getter_2.get_json()
-            assert _get_cache_as_json(http_getter_2) == return_content_2_1
-            http_getter_2.scheduler.run_all()
-            return_content_2_2 = http_getter_2.get_json()
-            assert _get_cache_as_json(http_getter_2) == return_content_2_2
+        return_content_2_1 = http_getter_2.get_json()
+        assert _get_cache_as_json(http_getter_2) == return_content_2_1
+        http_getter_2.scheduler.run_all()
+        return_content_2_2 = http_getter_2.get_json()
+        assert _get_cache_as_json(http_getter_2) == return_content_2_2
 
-            assert return_content_1_1 == {"key": "the content 1"}
-            assert return_content_1_2 == {"key": "the content 2"}
-            assert return_content_2_1 == {"key": "the content 3"}
-            assert return_content_2_2 == {"key": "the content 4"}
+        assert return_content_1_1 == {"key": "the content 1"}
+        assert return_content_1_2 == {"key": "the content 2"}
+        assert return_content_2_1 == {"key": "the content 3"}
+        assert return_content_2_2 == {"key": "the content 4"}
 
-            responses.assert_call_count(url_1, 2)
+        responses.assert_call_count(url_1, 2)
 
     @responses.activate
     def test_getter_etags_with_same_target(self, tmp_path):
@@ -1068,20 +1044,20 @@ class TestHttpGetter:
         getter_file_content = {target: {"refresh_interval": 0}}
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            http_getter: HttpGetter = GetterFactory.from_string(url)
-            assert http_getter.hash is None
-            response = http_getter.get_json()
-            assert http_getter.hash == "1"
-            assert response == {"key": "the content 1"}
+        GetterConfig.load(str(http_getter_conf))
+        http_getter: HttpGetter = GetterFactory.from_string(url)
+        assert http_getter.hash is None
+        response = http_getter.get_json()
+        assert http_getter.hash == "1"
+        assert response == {"key": "the content 1"}
 
-            response = http_getter.get_json()
-            assert http_getter.hash == "1"
-            assert response == {"key": "the content 1"}
+        response = http_getter.get_json()
+        assert http_getter.hash == "1"
+        assert response == {"key": "the content 1"}
 
-            response = http_getter.get_json()
-            assert http_getter.hash == "2"
-            assert response == {"key": "the content 2"}
+        response = http_getter.get_json()
+        assert http_getter.hash == "2"
+        assert response == {"key": "the content 2"}
 
     @responses.activate
     def test_getter_etags_with_different_targets(self, tmp_path):
@@ -1113,29 +1089,29 @@ class TestHttpGetter:
         getter_file_content = {target_1: {"refresh_interval": 0}, target_2: {"refresh_interval": 0}}
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            http_getter_1: HttpGetter = GetterFactory.from_string(url_1)
-            http_getter_2: HttpGetter = GetterFactory.from_string(url_2)
+        GetterConfig.load(str(http_getter_conf))
+        http_getter_1: HttpGetter = GetterFactory.from_string(url_1)
+        http_getter_2: HttpGetter = GetterFactory.from_string(url_2)
 
-            assert http_getter_1.hash is None
-            assert http_getter_1.get_json() == {"key": "the content 1"}
-            assert http_getter_1.hash == "1"
+        assert http_getter_1.hash is None
+        assert http_getter_1.get_json() == {"key": "the content 1"}
+        assert http_getter_1.hash == "1"
 
-            assert http_getter_2.hash is None
-            assert http_getter_2.get_json() == {"key": "the content 1"}
-            assert http_getter_2.hash == "1"
+        assert http_getter_2.hash is None
+        assert http_getter_2.get_json() == {"key": "the content 1"}
+        assert http_getter_2.hash == "1"
 
-            assert http_getter_1.get_json() == {"key": "the content 1"}
-            assert http_getter_1.hash == "1"
+        assert http_getter_1.get_json() == {"key": "the content 1"}
+        assert http_getter_1.hash == "1"
 
-            assert http_getter_2.get_json() == {"key": "the content 1"}
-            assert http_getter_2.hash == "1"
+        assert http_getter_2.get_json() == {"key": "the content 1"}
+        assert http_getter_2.hash == "1"
 
-            assert http_getter_1.get_json() == {"key": "the content 2"}
-            assert http_getter_1.hash == "2"
+        assert http_getter_1.get_json() == {"key": "the content 2"}
+        assert http_getter_1.hash == "2"
 
-            assert http_getter_2.get_json() == {"key": "the content 2"}
-            assert http_getter_2.hash == "2"
+        assert http_getter_2.get_json() == {"key": "the content 2"}
+        assert http_getter_2.hash == "2"
 
     @responses.activate
     def test_getter_etags_with_refresh_interval(self, tmp_path):
@@ -1161,20 +1137,20 @@ class TestHttpGetter:
         getter_file_content = {target: {"refresh_interval": 100}}
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            http_getter: HttpGetter = GetterFactory.from_string(url)
-            assert http_getter.hash is None
-            response = http_getter.get_json()
-            assert http_getter.hash == "1"
-            assert response == {"key": "the content 1"}
+        GetterConfig.load(str(http_getter_conf))
+        http_getter: HttpGetter = GetterFactory.from_string(url)
+        assert http_getter.hash is None
+        response = http_getter.get_json()
+        assert http_getter.hash == "1"
+        assert response == {"key": "the content 1"}
 
-            response = http_getter.get_json()
-            assert http_getter.hash == "1"
-            assert response == {"key": "the content 1"}
+        response = http_getter.get_json()
+        assert http_getter.hash == "1"
+        assert response == {"key": "the content 1"}
 
-            response = http_getter.get_json()
-            assert http_getter.hash == "1"
-            assert response == {"key": "the content 1"}
+        response = http_getter.get_json()
+        assert http_getter.hash == "1"
+        assert response == {"key": "the content 1"}
 
     @responses.activate
     def test_getter_with_parameters(self, tmp_path):
@@ -1194,31 +1170,31 @@ class TestHttpGetter:
         }
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            http_getter_1: HttpGetter = GetterFactory.from_string(url_1)
-            http_getter_2: HttpGetter = GetterFactory.from_string(url_2)
+        GetterConfig.load(str(http_getter_conf))
+        http_getter_1: HttpGetter = GetterFactory.from_string(url_1)
+        http_getter_2: HttpGetter = GetterFactory.from_string(url_2)
 
-            assert http_getter_1.cache is None
-            assert http_getter_2.cache is None
+        assert http_getter_1.cache is None
+        assert http_getter_2.cache is None
 
-            return_content_1_1 = http_getter_1.get_json()
-            assert _get_cache_as_json(http_getter_1) == return_content_1_1
-            http_getter_1.scheduler.run_all()
-            return_content_1_2 = http_getter_1.get_json()
-            assert _get_cache_as_json(http_getter_1) == return_content_1_2
+        return_content_1_1 = http_getter_1.get_json()
+        assert _get_cache_as_json(http_getter_1) == return_content_1_1
+        http_getter_1.scheduler.run_all()
+        return_content_1_2 = http_getter_1.get_json()
+        assert _get_cache_as_json(http_getter_1) == return_content_1_2
 
-            return_content_2_1 = http_getter_2.get_json()
-            assert _get_cache_as_json(http_getter_2) == return_content_2_1
-            http_getter_2.scheduler.run_all()
-            return_content_2_2 = http_getter_2.get_json()
-            assert _get_cache_as_json(http_getter_2) == return_content_2_2
+        return_content_2_1 = http_getter_2.get_json()
+        assert _get_cache_as_json(http_getter_2) == return_content_2_1
+        http_getter_2.scheduler.run_all()
+        return_content_2_2 = http_getter_2.get_json()
+        assert _get_cache_as_json(http_getter_2) == return_content_2_2
 
-            assert return_content_1_1 == {"key": "the content 1"}
-            assert return_content_1_2 == {"key": "the content 2"}
-            assert return_content_2_1 == {"key": "the content 3"}
-            assert return_content_2_2 == {"key": "the content 4"}
+        assert return_content_1_1 == {"key": "the content 1"}
+        assert return_content_1_2 == {"key": "the content 2"}
+        assert return_content_2_1 == {"key": "the content 3"}
+        assert return_content_2_2 == {"key": "the content 4"}
 
-            responses.assert_call_count(url_1, 2)
+        responses.assert_call_count(url_1, 2)
 
     @responses.activate
     def test_getter_refresh(self, tmp_path):
@@ -1237,16 +1213,16 @@ class TestHttpGetter:
 
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            GetterFactory.from_string(url_ref_1)
-            GetterFactory.from_string(url_ref_1)
-            GetterFactory.from_string(url_ref_2)
-            GetterFactory.from_string(url_no_ref_3)
-            GetterFactory.from_string("http://no_refresh")
+        GetterConfig.load(str(http_getter_conf))
+        GetterFactory.from_string(url_ref_1)
+        GetterFactory.from_string(url_ref_1)
+        GetterFactory.from_string(url_ref_2)
+        GetterFactory.from_string(url_no_ref_3)
+        GetterFactory.from_string("http://no_refresh")
 
-            with mock.patch("logprep.util.getter.Scheduler.run_pending") as mock_run_pending:
-                HttpGetter.refresh()
-                assert mock_run_pending.call_count == 2
+        with mock.patch("logprep.util.getter.Scheduler.run_pending") as mock_run_pending:
+            HttpGetter.refresh()
+            assert mock_run_pending.call_count == 2
 
     @responses.activate
     def test_getter_callbacks(self, tmp_path):
@@ -1267,46 +1243,46 @@ class TestHttpGetter:
         }
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            http_getter_1: HttpGetter = GetterFactory.from_string(url_1)
-            http_getter_2: HttpGetter = GetterFactory.from_string(url_2)
+        GetterConfig.load(str(http_getter_conf))
+        http_getter_1: HttpGetter = GetterFactory.from_string(url_1)
+        http_getter_2: HttpGetter = GetterFactory.from_string(url_2)
 
-            self._callback_value = 0
+        self._callback_value = 0
 
-            def callback(foo, bar, keyword1=0):
-                self._callback_value += foo + bar + keyword1
+        def callback(foo, bar, keyword1=0):
+            self._callback_value += foo + bar + keyword1
 
-            http_getter_1.add_callback(
-                "test_tag123_1",
-                callback,
-                fnc_args=[1, 2],
-                fnc_kwargs={"keyword1": 3},
-            )
+        http_getter_1.add_callback(
+            "test_tag123_1",
+            callback,
+            fnc_args=[1, 2],
+            fnc_kwargs={"keyword1": 3},
+        )
 
-            http_getter_1.get_json()
-            assert self._callback_value == 0
-            http_getter_1.scheduler.run_all()
-            assert self._callback_value == 6
-            http_getter_1.get_json()
-            assert self._callback_value == 6
-            http_getter_1.scheduler.run_all()
-            http_getter_1.get_json()
-            assert self._callback_value == 12
+        http_getter_1.get_json()
+        assert self._callback_value == 0
+        http_getter_1.scheduler.run_all()
+        assert self._callback_value == 6
+        http_getter_1.get_json()
+        assert self._callback_value == 6
+        http_getter_1.scheduler.run_all()
+        http_getter_1.get_json()
+        assert self._callback_value == 12
 
-            http_getter_2.get_json()
-            assert self._callback_value == 12
-            http_getter_2.scheduler.run_all()
-            http_getter_2.get_json()
-            assert self._callback_value == 12
-            http_getter_2.add_callback(
-                "test_tag123_2",
-                callback,
-                fnc_args=[1, 0],
-                fnc_kwargs={"keyword1": 1},
-            )
-            http_getter_2.scheduler.run_all()
-            http_getter_2.get_json()
-            assert self._callback_value == 14
+        http_getter_2.get_json()
+        assert self._callback_value == 12
+        http_getter_2.scheduler.run_all()
+        http_getter_2.get_json()
+        assert self._callback_value == 12
+        http_getter_2.add_callback(
+            "test_tag123_2",
+            callback,
+            fnc_args=[1, 0],
+            fnc_kwargs={"keyword1": 1},
+        )
+        http_getter_2.scheduler.run_all()
+        http_getter_2.get_json()
+        assert self._callback_value == 14
 
     @responses.activate
     def test_getter_callbacks_for_target(self, tmp_path):
@@ -1327,48 +1303,48 @@ class TestHttpGetter:
         }
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            http_getter_1: HttpGetter = GetterFactory.from_string(url_1)
-            http_getter_2: HttpGetter = GetterFactory.from_string(url_2)
+        GetterConfig.load(str(http_getter_conf))
+        http_getter_1: HttpGetter = GetterFactory.from_string(url_1)
+        http_getter_2: HttpGetter = GetterFactory.from_string(url_2)
 
-            self._callback_value = 0
+        self._callback_value = 0
 
-            def callback(foo, bar, keyword1=0):
-                self._callback_value += foo + bar + keyword1
+        def callback(foo, bar, keyword1=0):
+            self._callback_value += foo + bar + keyword1
 
-            HttpGetter.add_callback_for_target(
-                url_1,
-                "test_tag123_1",
-                callback,
-                fnc_args=[1, 2],
-                fnc_kwargs={"keyword1": 3},
-            )
+        HttpGetter.add_callback_for_target(
+            url_1,
+            "test_tag123_1",
+            callback,
+            fnc_args=[1, 2],
+            fnc_kwargs={"keyword1": 3},
+        )
 
-            http_getter_1.get_json()
-            assert self._callback_value == 0
-            http_getter_1.scheduler.run_all()
-            assert self._callback_value == 6
-            http_getter_1.get_json()
-            assert self._callback_value == 6
-            http_getter_1.scheduler.run_all()
-            http_getter_1.get_json()
-            assert self._callback_value == 12
+        http_getter_1.get_json()
+        assert self._callback_value == 0
+        http_getter_1.scheduler.run_all()
+        assert self._callback_value == 6
+        http_getter_1.get_json()
+        assert self._callback_value == 6
+        http_getter_1.scheduler.run_all()
+        http_getter_1.get_json()
+        assert self._callback_value == 12
 
-            http_getter_2.get_json()
-            assert self._callback_value == 12
-            http_getter_2.scheduler.run_all()
-            http_getter_2.get_json()
-            assert self._callback_value == 12
-            HttpGetter.add_callback_for_target(
-                url_2,
-                "test_tag123_2",
-                callback,
-                fnc_args=[1, 0],
-                fnc_kwargs={"keyword1": 1},
-            )
-            http_getter_2.scheduler.run_all()
-            http_getter_2.get_json()
-            assert self._callback_value == 14
+        http_getter_2.get_json()
+        assert self._callback_value == 12
+        http_getter_2.scheduler.run_all()
+        http_getter_2.get_json()
+        assert self._callback_value == 12
+        HttpGetter.add_callback_for_target(
+            url_2,
+            "test_tag123_2",
+            callback,
+            fnc_args=[1, 0],
+            fnc_kwargs={"keyword1": 1},
+        )
+        http_getter_2.scheduler.run_all()
+        http_getter_2.get_json()
+        assert self._callback_value == 14
 
     def test_add_callback_for_target_target_share_none(self):
         HttpGetter._target_to_data_caches["target"] = None
@@ -1451,12 +1427,6 @@ class TestHttpGetter:
                 "kwargs": {},
             }
         ]
-
-    def test_set_refresh_interval(self):
-        http_getter: HttpGetter = GetterFactory.from_string("http://something")
-        assert http_getter._refresh_interval != 123
-        http_getter._refresh_interval = 123
-        assert http_getter._refresh_interval == 123
 
     def test_timeout_interval_defaults_to_60(self):
         http_getter: HttpGetter = GetterFactory.from_string("http://something")
@@ -1580,20 +1550,6 @@ class TestHttpGetter:
         assert str(error.value) == "https://example.com/data: Timeout"
         assert isinstance(error.value.__cause__, requests.exceptions.Timeout)
 
-    def test_refresh_interval_for_getter_file_config_always_zero(self, tmp_path):
-        target = "something"
-        http_getter = GetterFactory.from_string(f"http://{target}")
-
-        getter_file_content = {target: {"refresh_interval": 10}}
-
-        http_getter_conf: Path = tmp_path / "http_getter.json"
-        http_getter_conf.write_text(json.dumps(getter_file_content))
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            assert http_getter._get_refresh_interval() == 10
-            http_getter.protocol = "file"
-            http_getter.target = str(http_getter_conf)
-            assert http_getter._get_refresh_interval() == 0
-
     @mock.patch(
         "logprep.util.getter.HttpGetter._update_cache", side_effect=RefreshableGetterError("Test")
     )
@@ -1603,10 +1559,10 @@ class TestHttpGetter:
 
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            http_getter = GetterFactory.from_string(f"http://{target}")
-            with pytest.raises(RefreshableGetterError, match="Test"):
-                http_getter.get_raw()
+        GetterConfig.load(str(http_getter_conf))
+        http_getter = GetterFactory.from_string(f"http://{target}")
+        with pytest.raises(RefreshableGetterError, match="Test"):
+            http_getter.get_raw()
 
     @mock.patch(
         "logprep.util.getter.HttpGetter._update_cache", side_effect=RefreshableGetterError("Test")
@@ -1627,18 +1583,14 @@ class TestHttpGetter:
         with pytest.raises(ValueError, match=f"Cache is empty for HttpGetter with URI '{url}'"):
             http_getter.get_raw()
 
-    def test_get_default_value_only_if_target_not_getter_config(self, tmp_path):
+    def test_default_return_value_is_taken_from_getter_config(self, tmp_path):
         target = "something"
-        url = f"http://{target}"
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps({target: {"default_return_value": "something"}}))
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            http_getter = GetterFactory.from_string(url)
-            assert isinstance(http_getter, RefreshableGetter)
-            assert http_getter._get_default_return_value() == b"something"
-            http_getter.protocol = "file"
-            http_getter.target = str(http_getter_conf)
-            assert http_getter._get_default_return_value() is None
+        GetterConfig.load(str(http_getter_conf))
+        http_getter = GetterFactory.from_string(f"http://{target}")
+        assert isinstance(http_getter, RefreshableGetter)
+        assert http_getter._default_return_value == b"something"
 
     def test_getter_with_default(self, tmp_path):
         target_ref_no_default = f"{uuid.uuid4()}/bar"
@@ -1659,17 +1611,17 @@ class TestHttpGetter:
 
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            ref_no_default = GetterFactory.from_string(url_ref_no_default)
-            ref_default = GetterFactory.from_string(url_ref_default)
-            no_ref_no_default = GetterFactory.from_string(url_no_ref_no_default)
-            no_ref_default = GetterFactory.from_string(url_no_ref_default)
+        GetterConfig.load(str(http_getter_conf))
+        ref_no_default = GetterFactory.from_string(url_ref_no_default)
+        ref_default = GetterFactory.from_string(url_ref_default)
+        no_ref_no_default = GetterFactory.from_string(url_no_ref_no_default)
+        no_ref_default = GetterFactory.from_string(url_no_ref_default)
 
-            with pytest.raises(RefreshableGetterError):
-                ref_no_default.get()
-                no_ref_no_default.get()
-            assert ref_default.get_json() == {"foo": "bar"}
-            assert no_ref_default.get_json() == {"foo": "bar"}
+        with pytest.raises(RefreshableGetterError):
+            ref_no_default.get()
+            no_ref_no_default.get()
+        assert ref_default.get_json() == {"foo": "bar"}
+        assert no_ref_default.get_json() == {"foo": "bar"}
 
     @responses.activate
     def test_refresh_getters(self, tmp_path):
@@ -1683,9 +1635,9 @@ class TestHttpGetter:
         }
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            http_getter_1 = GetterFactory.from_string(url_1)
-            http_getter_2 = GetterFactory.from_string(url_2)
+        GetterConfig.load(str(http_getter_conf))
+        http_getter_1 = GetterFactory.from_string(url_1)
+        http_getter_2 = GetterFactory.from_string(url_2)
         with mock.patch.object(http_getter_1.scheduler, "run_pending") as mock_run_pending:
             mock_run_pending.assert_not_called()
             refresh_getters()
@@ -1782,8 +1734,8 @@ class TestHttpGetter:
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
 
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            http_getter = GetterFactory.from_string(url)
+        GetterConfig.load(str(http_getter_conf))
+        http_getter = GetterFactory.from_string(url)
 
         assert isinstance(http_getter, HttpGetter)
         assert http_getter._refresh_interval == 10
@@ -1797,8 +1749,8 @@ class TestHttpGetter:
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
 
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            http_getter = GetterFactory.from_string(url)
+        GetterConfig.load(str(http_getter_conf))
+        http_getter = GetterFactory.from_string(url)
 
         assert isinstance(http_getter, HttpGetter)
         assert http_getter._refresh_interval == 10
@@ -1812,8 +1764,8 @@ class TestHttpGetter:
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
 
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            http_getter = GetterFactory.from_string(url)
+        GetterConfig.load(str(http_getter_conf))
+        http_getter = GetterFactory.from_string(url)
 
         assert isinstance(http_getter, HttpGetter)
         assert http_getter._refresh_interval == 10
@@ -1826,8 +1778,8 @@ class TestHttpGetter:
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
 
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            http_getter = GetterFactory.from_string(url)
+        GetterConfig.load(str(http_getter_conf))
+        http_getter = GetterFactory.from_string(url)
 
         assert isinstance(http_getter, HttpGetter)
         assert http_getter._timeout_interval == 10
@@ -1841,8 +1793,8 @@ class TestHttpGetter:
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
 
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            http_getter = GetterFactory.from_string(url)
+        GetterConfig.load(str(http_getter_conf))
+        http_getter = GetterFactory.from_string(url)
 
         assert isinstance(http_getter, HttpGetter)
         assert http_getter._timeout_interval == 10
@@ -1856,8 +1808,8 @@ class TestHttpGetter:
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
 
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            http_getter = GetterFactory.from_string(url)
+        GetterConfig.load(str(http_getter_conf))
+        http_getter = GetterFactory.from_string(url)
 
         assert isinstance(http_getter, HttpGetter)
         assert http_getter._timeout_interval == 10
@@ -1939,8 +1891,8 @@ class TestHttpGetter:
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
 
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            http_getter = GetterFactory.from_string(url)
+        GetterConfig.load(str(http_getter_conf))
+        http_getter = GetterFactory.from_string(url)
 
         cleanup_callback = mock.MagicMock()
         scheduler = mock.MagicMock()
@@ -1978,8 +1930,8 @@ class TestHttpGetter:
         http_getter_conf: Path = tmp_path / "http_getter.json"
         http_getter_conf.write_text(json.dumps(getter_file_content))
 
-        with mock_env({ENV_NAME_LOGPREP_GETTER_CONFIG: str(http_getter_conf)}):
-            http_getter = GetterFactory.from_string(url)
+        GetterConfig.load(str(http_getter_conf))
+        http_getter = GetterFactory.from_string(url)
 
         cleanup_callback = mock.MagicMock()
         scheduler = mock.MagicMock()

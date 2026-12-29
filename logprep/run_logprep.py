@@ -16,8 +16,13 @@ from logprep.util.ansi import ForegroundColor, print_fcolor
 from logprep.util.auto_rule_tester.auto_rule_tester import AutoRuleTester
 from logprep.util.configuration import Configuration, InvalidConfigurationError
 from logprep.util.context_managers import disable_loggers, logqueue_listener
-from logprep.util.defaults import DEFAULT_LOG_CONFIG, EXITCODES
+from logprep.util.defaults import (
+    DEFAULT_LOG_CONFIG,
+    ENV_NAME_LOGPREP_GETTER_CONFIG,
+    EXITCODES,
+)
 from logprep.util.environ import ENV_VARS
+from logprep.util.getter_config import GetterConfig
 from logprep.util.helper import get_versions_string
 from logprep.util.pseudo.commands import depseudonymize, generate_keys, pseudonymize
 from logprep.util.rule_dry_runner import DryRunner
@@ -50,6 +55,14 @@ def _get_configuration(config_paths: tuple[str]) -> Configuration:
         sys.exit(EXITCODES.CONFIGURATION_ERROR)
 
 
+def _load_getter_config() -> None:
+    try:
+        GetterConfig.load(ENV_VARS.get(ENV_NAME_LOGPREP_GETTER_CONFIG))
+    except InvalidConfigurationError as error:
+        logger.error("Failed to load getter config: %s", error)
+        sys.exit(EXITCODES.CONFIGURATION_ERROR)
+
+
 @click.group(name="logprep")
 @click.version_option(version=get_versions_string(), message="%(version)s")
 def cli() -> None:
@@ -58,6 +71,7 @@ def cli() -> None:
     Log messages are being read and written by so-called connectors.
     """
     set_start_method("fork", force=True)
+    _load_getter_config()
 
     if "pytest" not in sys.modules:  # needed for not blocking tests
         signal.signal(signal.SIGTERM, signal_handler)
