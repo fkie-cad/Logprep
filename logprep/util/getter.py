@@ -3,7 +3,6 @@ They are returned by the GetterFactory.
 """
 
 import logging
-import re
 import time
 from abc import ABC, abstractmethod
 from collections import defaultdict
@@ -17,7 +16,7 @@ from typing import (
     ClassVar,
     Iterable,
 )
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 
 import requests
 from attrs import define, field, validators
@@ -68,16 +67,18 @@ class GetterFactory:
         Getter
             The generated getter.
         """
-        protocol, target = cls._dissect(getter_string)
+        protocol, separator, target = getter_string.partition("://")
+        if not separator:
+            protocol, target = "file", getter_string
+        if not target:
+            raise GetterNotFoundError(f"Could not parse '{getter_string}'")
         if expand_env:
             target = cls._expand_variables(target, ENV_VARS)
-        # get credentials
-        if protocol is None:
-            protocol = "file"
-        if protocol == "file":
-            return FileGetter(protocol=protocol, target=target)
-        if protocol == "http" or protocol == "https":
-            return HttpGetter(protocol=protocol, target=f"{protocol}://{target}")
+        match protocol:
+            case "file":
+                return FileGetter(protocol=protocol, target=target)
+            case "http" | "https":
+                return HttpGetter(protocol=protocol, target=f"{protocol}://{target}")
         raise GetterNotFoundError(f"No getter for protocol '{protocol}'")
 
     @staticmethod
@@ -85,14 +86,6 @@ class GetterFactory:
         env = defaultdict(lambda: "")
         env.update(context)
         return Template(posix_expr).substitute(env)
-
-    @staticmethod
-    def _dissect(getter_string: str) -> tuple[str, str]:
-        regexp = r"^((?P<protocol>[^\s]+)://)?(?P<target>.+)"
-        matches = re.match(regexp, getter_string)
-        if matches is None:
-            raise GetterNotFoundError(f"Could not parse '{getter_string}'")
-        return matches.group("protocol"), matches.group("target")
 
 
 @define(kw_only=True)
@@ -226,7 +219,7 @@ class RefreshableGetter(Getter, ABC):
     def uri(self) -> str:
         """Returns the URI of the target"""
         # Protocol already in target
-        if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", self.target):
+        if self.target.startswith(f"{self.protocol}://"):
             return self.target
         return f"{self.protocol}://{self.target}"
 
@@ -475,7 +468,7 @@ class RefreshableGetter(Getter, ABC):
 
     def _log_cache_warning(self, error: Exception):
         rg_logger.warning(
-            f"Not updating {type(self).__name__} cache with URI '{self.uri}' due to: %s", error
+            "Not updating %s cache with URI '%s' due to: %s", type(self).__name__, self.uri, error
         )
 
     def _get_raw(self) -> tuple[bytes, ContentType | None]:
@@ -630,15 +623,11 @@ class HttpGetter(RefreshableGetter):
 
     _headers: dict = field(validator=validators.instance_of(dict), factory=dict)
 
-    def __attrs_post_init__(self):
-        user_agent = f"Logprep version {version('logprep')}"
-        self._headers |= {"User-Agent": user_agent}
-        target = self.target
-        target_match = re.match(r"^((?P<username>.+):(?P<password>.+)@)?(?P<target>.+)", target)
-        self.target = target_match.group("target")
-        if target_match.group("username") or target_match.group("password"):
+    def __attrs_post_init__(self) -> None:
+        self._headers |= {"User-Agent": f"Logprep version {version('logprep')}"}
+        if "@" in urlsplit(self.uri).netloc:
             raise NotImplementedError(
-                "Basic auth credentials via commandline are not supported."
+                "Basic auth credentials via commandline are not supported. "
                 "Please use the credential file in connection with the "
                 f"environment variable '{ENV_NAME_LOGPREP_CREDENTIALS_FILE}' to authenticate."
             )
@@ -680,9 +669,8 @@ class HttpGetter(RefreshableGetter):
         return resp
 
     def _get_requests_session(self) -> requests.Session:
-        domain = urlparse(self.uri).netloc
-        scheme = urlparse(self.uri).scheme
-        domain_uri = f"{scheme}://{domain}"
+        url = urlsplit(self.uri)
+        domain_uri = f"{url.scheme}://{url.netloc}"
         if domain_uri not in self._credentials_registry:
             self._credentials_registry.update({domain_uri: self.credentials})
         creds = self._credentials_registry.get(domain_uri)

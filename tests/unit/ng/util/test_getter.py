@@ -13,6 +13,7 @@ from pytest_aiohttp import AiohttpServer
 
 from logprep.ng.util.getter import (
     GetterFactory,
+    GetterNotFoundError,
     HttpGetter,
     RefreshableGetter,
     RefreshableGetterError,
@@ -820,6 +821,51 @@ class TestRefreshableGetter:
         assert getter.target not in RefreshableGetter._target_to_data_caches
 
 
+CREDENTIAL_URLS = [
+    "https://user:secret@example.com/data",
+    "https://user@example.com/data",
+    "https://:secret@example.com/data",
+    "https://@example.com/data",
+    "https://user:p@ss@example.com/data",
+    "https://example.com\\@evil.com/data",
+]
+
+URLS_WITHOUT_CREDENTIALS = [
+    "https://example.com/users/foo@bar.com",
+    "https://example.com:8443/list?owner=a@b.org",
+    "https://example.com/data#fragment@x",
+]
+
+
+@pytest.mark.parametrize("url", CREDENTIAL_URLS)
+def test_http_getter_rejects_credentials_in_url(url):
+    with pytest.raises(NotImplementedError, match="Basic auth credentials"):
+        GetterFactory.from_string(url)
+
+
+@pytest.mark.parametrize("url", URLS_WITHOUT_CREDENTIALS)
+def test_http_getter_accepts_url_without_credentials(url):
+    assert GetterFactory.from_string(url).target == url
+
+
+def test_http_getter_rejects_invalid_host():
+    with pytest.raises(ValueError, match="Invalid IPv6 URL"):
+        GetterFactory.from_string("https://[::1/data")
+
+
+def test_getter_factory_splits_protocol_at_first_separator():
+    getter = GetterFactory.from_string("https://example.com/fetch?url=http://other.example/a")
+    assert isinstance(getter, HttpGetter)
+    assert getter.protocol == "https"
+    assert getter.target == "https://example.com/fetch?url=http://other.example/a"
+
+
+@pytest.mark.parametrize("getter_string", ["", "https://"])
+def test_getter_factory_raises_if_getter_could_not_be_parsed(getter_string):
+    with pytest.raises(GetterNotFoundError, match="Could not parse"):
+        GetterFactory.from_string(getter_string)
+
+
 async def test_timeout_without_message_names_target_and_cause():
     session = mock.MagicMock()
     session.get.side_effect = TimeoutError()
@@ -830,3 +876,13 @@ async def test_timeout_without_message_names_target_and_cause():
     assert str(error.value) == "https://example.com/data: TimeoutError"
     assert isinstance(error.value.__cause__, TimeoutError)
     assert session.get.call_count > 1, "timeouts are retried before giving up"
+
+
+async def test_cache_warning_supports_percent_encoded_uris(caplog):
+    caplog.set_level("WARNING")
+    getter = GetterFactory.from_string("https://example.com/a%20b")
+    getter.cache = b"cached"
+    error = RefreshableGetterError("unavailable")
+    with mock.patch.object(HttpGetter, "_get_from_target", side_effect=error):
+        assert await getter.get() == "cached"
+    assert "cache with URI 'https://example.com/a%20b' due to: unavailable" in caplog.messages[0]

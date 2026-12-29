@@ -7,6 +7,7 @@ import pytest
 import responses
 
 from logprep.abc.getter import Getter
+from logprep.factory_error import InvalidResourcesError
 from logprep.util.getter import (
     GetterNotFoundError,
     RefreshableGetterError,
@@ -510,3 +511,23 @@ class TestResourceCache:
         assert result.has_unrecoverable_error is False
         assert update_callback.call_count == 1
         assert cleanup_callback.call_count == 0
+
+    @pytest.mark.parametrize("host", ["[::1", "user:password@example.dd"])
+    def test_get_resource_error_on_invalid_host_in_dynamic_uri(self, host):
+        cache = ResourceCache[str](on_data=Mock())
+
+        result = cache.get_cache_item("https://${host}/foo", {"host": host})
+
+        assert result.error is not None
+        assert result.error.context == ErrorContext.RESOLVE_URI
+        assert result.is_dynamic is True
+        assert result.will_refresh is False
+
+    def test_preload_collects_all_invalid_uris(self):
+        uris = ["https://[::1/foo", "https://user@example.dd/foo", "gopher://example.dd/foo"]
+        cache = ResourceCache[str](on_data=Mock())
+
+        with pytest.raises(InvalidResourcesError) as error:
+            cache.preload(*uris)
+
+        assert all(uri in str(error.value) for uri in uris)

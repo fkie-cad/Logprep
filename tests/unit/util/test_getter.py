@@ -47,14 +47,39 @@ def _get_cache_as_json(refreshable_getter: RefreshableGetter) -> dict:
 
 
 class TestGetterFactory:
-    def test_raises_if_getter_not_implemented(self):
-        with pytest.raises(GetterNotFoundError, match="No getter for protocol"):
-            GetterFactory.from_string("not_exist://my/file")
+    @pytest.mark.parametrize("protocol", ["s3", "not_exist", "HTTPS", "path/to"])
+    def test_raises_if_getter_not_implemented(self, protocol):
+        with pytest.raises(GetterNotFoundError, match=f"No getter for protocol '{protocol}'"):
+            GetterFactory.from_string(f"{protocol}://my/file")
 
-    def test_raises_if_getter_could_not_be_parsed(self):
+    @pytest.mark.parametrize("getter_string", ["", "https://"])
+    def test_raises_if_getter_could_not_be_parsed(self, getter_string):
         with pytest.raises(GetterNotFoundError, match="Could not parse"):
-            with mock.patch("re.match", return_value=None):
-                GetterFactory.from_string("anything")
+            GetterFactory.from_string(getter_string)
+
+    @pytest.mark.parametrize(
+        "getter_string, getter_class, protocol, target",
+        [
+            ("https://example.com/a", HttpGetter, "https", "https://example.com/a"),
+            ("file:///etc/hosts", FileGetter, "file", "/etc/hosts"),
+            ("/etc/hosts", FileGetter, "file", "/etc/hosts"),
+            ("relative/file.yml", FileGetter, "file", "relative/file.yml"),
+            ("C:\\rules\\file.yml", FileGetter, "file", "C:\\rules\\file.yml"),
+            (
+                "https://example.com/fetch?url=http://other.example/a",
+                HttpGetter,
+                "https",
+                "https://example.com/fetch?url=http://other.example/a",
+            ),
+        ],
+    )
+    def test_from_string_splits_protocol_and_target(
+        self, getter_string, getter_class, protocol, target
+    ):
+        getter = GetterFactory.from_string(getter_string)
+        assert isinstance(getter, getter_class)
+        assert getter.protocol == protocol
+        assert getter.target == target
 
     @pytest.mark.parametrize(
         "target_string, expected_protocol, expected_target",
@@ -1968,3 +1993,45 @@ class TestHttpGetter:
         cleanup_callback.assert_not_called()
         scheduler.run_pending.assert_called_once()
         assert url in HttpGetter._target_to_data_caches
+
+
+CREDENTIAL_URLS = [
+    "https://user:secret@example.com/data",
+    "https://user@example.com/data",
+    "https://:secret@example.com/data",
+    "https://@example.com/data",
+    "https://user:p@ss@example.com/data",
+    "https://example.com\\@evil.com/data",
+]
+
+URLS_WITHOUT_CREDENTIALS = [
+    "https://example.com/users/foo@bar.com",
+    "https://example.com:8443/list?owner=a@b.org",
+    "https://example.com/data#fragment@x",
+]
+
+
+@pytest.mark.parametrize("url", CREDENTIAL_URLS)
+def test_http_getter_rejects_credentials_in_url(url):
+    with pytest.raises(NotImplementedError, match="Basic auth credentials"):
+        GetterFactory.from_string(url)
+
+
+@pytest.mark.parametrize("url", URLS_WITHOUT_CREDENTIALS)
+def test_http_getter_accepts_url_without_credentials(url):
+    assert GetterFactory.from_string(url).target == url
+
+
+def test_http_getter_rejects_invalid_host():
+    with pytest.raises(ValueError, match="Invalid IPv6 URL"):
+        GetterFactory.from_string("https://[::1/data")
+
+
+def test_cache_warning_supports_percent_encoded_uris(caplog):
+    caplog.set_level("WARNING")
+    getter = GetterFactory.from_string("https://example.com/a%20b")
+    getter.cache = b"cached"
+    error = RefreshableGetterError("unavailable")
+    with mock.patch.object(HttpGetter, "_get_from_target", side_effect=error):
+        assert getter.get() == "cached"
+    assert "cache with URI 'https://example.com/a%20b' due to: unavailable" in caplog.messages[0]
