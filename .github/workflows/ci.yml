@@ -20,15 +20,13 @@ jobs:
     uses: ./.github/workflows/testing.yml
   build-docs:
     runs-on: ubuntu-24.04
-    strategy:
-      matrix:
-        python-version: ["3.11"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # https://github.com/actions/checkout/releases/tag/v7.0.1
       - name: Install uv and set the Python version
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # https://github.com/astral-sh/setup-uv/releases/tag/v10.4.2
         with:
           enable-cache: true
+          python-version: "3.11"
       - name: Install pandoc
         run: |
           sudo apt-get update

@@ -26,8 +26,6 @@ updates:
     ignore:
       - dependency-name: "scikit-learn"
         versions: [">1.8"]
-      - dependency-name: "sphinx"
-        versions: [">=9"]
     pull-request-branch-name:
       separator: "-"
     schedule:

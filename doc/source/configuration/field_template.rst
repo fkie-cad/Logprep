@@ -1,6 +1,6 @@
 .. _field_template:
 
-Field templates
+Field Templates
 ===============
 
 Field templates build a mapping from literal values and expressions.
@@ -12,7 +12,7 @@ This page describes the shared syntax, default functions, and error behavior.
 Each processor documents its template option, available data, supported
 functions, and error handling.
 
-Building a template
+Building a Template
 -------------------
 
 A field template is a JSON value which may contain expressions evaluated at runtime.
@@ -50,7 +50,7 @@ Expression results are used as values, without interpreting them as further
 templates. Keys inside a mapping obtained by a lookup are also preserved as they
 are; the output-path rules below apply to keys written in the template itself.
 
-Looking up fields
+Looking Up Fields
 -----------------
 
 A lookup starts with a context name supplied by the processor, followed by one
@@ -71,7 +71,7 @@ Escape special characters in field names with a backslash. For example,
 whereas ``'${source_event.host.name}'`` reads ``name`` inside ``host``.
 See :ref:`field_template_escaping` for more examples.
 
-Output keys and nested paths
+Output Keys and Nested Paths
 ----------------------------
 
 Literal keys containing unescaped dots create nested mappings. Paths can share
@@ -150,7 +150,7 @@ name, use an explicit nested mapping with quoted string keys:
 
 .. _field_template_calls:
 
-Function calls and pipes
+Function Calls and Pipes
 ------------------------
 
 Functions transform values or combine them. A standalone call requires
@@ -202,7 +202,7 @@ and ``${"hello"}`` are unsupported; literals are supported as function arguments
 
 .. _field_template_default_functions:
 
-Default functions
+Default Functions
 -----------------
 
 The following functions form the default set. A processor's documentation states
@@ -278,7 +278,7 @@ Convert explicitly when needed: ``'${source_event.id | str | lower}'``.
 
 .. _field_template_errors:
 
-Missing fields and invalid templates
+Missing Fields and Invalid Templates
 ------------------------------------
 
 Invalid syntax, unknown functions, and incorrect argument names or counts are
@@ -319,7 +319,7 @@ Each processor documents how it handles these errors.
 
 .. _field_template_escaping:
 
-Quoting and escaping
+Quoting and Escaping
 --------------------
 
 Use YAML single-quoted strings for expressions when possible: YAML then leaves
@@ -346,7 +346,7 @@ a trailing unpaired backslash is invalid. YAML double-quoted strings have their
 own escape rules, so backslashes intended for the template must also be escaped
 for YAML.
 
-Current limits
+Current Limits
 --------------
 
 * Expressions must occupy an entire string. ``'Hello ${source_event.name}'`` is
@@ -362,7 +362,7 @@ Current limits
 * Bracket indexing and wildcard lookups are unsupported. Use dotted lookup
   paths, including numeric segments for list indexes.
 
-Worked example
+Worked Example
 --------------
 
 Given this source event:
