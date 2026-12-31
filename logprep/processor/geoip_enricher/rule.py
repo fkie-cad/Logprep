@@ -24,6 +24,10 @@ In the following example the IP in :code:`client.ip` will be enriched with geoip
    :undoc-members:
    :inherited-members:
    :noindex:
+
+.. datatemplate:import-module:: tests.unit.processor.geoip_enricher.test_geoip_enricher
+   :template: testcase-renderer.tmpl
+
 """
 
 import typing
