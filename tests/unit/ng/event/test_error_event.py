@@ -10,6 +10,7 @@ import json
 from attrs import define
 
 from logprep.ng.abc.event import ErrorEvent, ExtraDataEvent, InputMeta, LogEvent
+from logprep.processor.base.exceptions import ProcessingWarning
 from tests.unit.ng.event.test_event import TestEventClass
 
 
@@ -46,3 +47,22 @@ class TestErrorEvents(TestEventClass):
         assert isinstance(error_event.data["errors"], str)
         assert "Some value is wrong" in error_event.data["errors"]
         assert error_event.data["event"] == json.dumps(self.log_event.data)
+
+    def test_from_failed_event_contains_warnings(self):
+        self.log_event.warnings.append(ProcessingWarning("field is missing", None, None))
+
+        error_event = ErrorEvent.from_failed_event(self.log_event)
+
+        assert "field is missing" in error_event.reason
+
+    def test_from_failed_event_contains_errors_and_warnings(self):
+        self.log_event.mark_failed(ValueError("Some value is wrong"))
+        self.log_event.warnings.append(ProcessingWarning("field is missing", None, None))
+
+        error_event = ErrorEvent.from_failed_event(self.log_event)
+
+        assert "Some value is wrong" in error_event.reason
+        assert "field is missing" in error_event.reason
+
+    def test_from_failed_event_without_cause(self):
+        assert ErrorEvent.from_failed_event(self.log_event).reason == "Unknown error"

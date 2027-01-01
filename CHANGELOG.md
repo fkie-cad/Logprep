@@ -6,6 +6,7 @@
 ### Improvements
 
 ### Bugfix
+* ng: write the warnings of failed events to the error output instead of `Unknown error`
 
 ## 24.0.0
 ### Breaking

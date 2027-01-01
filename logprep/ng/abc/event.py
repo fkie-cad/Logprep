@@ -149,9 +149,10 @@ class ErrorEvent(_BaseFailableEvent, OutputEvent):
     @classmethod
     def from_failed_event(cls, event: LogEvent) -> "ErrorEvent":
         """Helper function to create an `ErrorEvent` from a failed `LogEvent`"""
+        causes = [*event.errors, *event.warnings]
         reason = (
-            LogprepExceptionGroup("Error during processing", event.errors)
-            if event.errors
+            LogprepExceptionGroup("Error during processing", causes)
+            if causes
             else Exception("Unknown error")
         )
         return cls(
