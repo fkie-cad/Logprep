@@ -6,6 +6,8 @@
 ### Improvements
 
 ### Bugfix
+* datetime_extractor: tag events with missing, non-string or unparsable source field values instead of dropping them
+* grokker: tag events with non-string source field values instead of dropping them
 
 ## 24.0.0
 ### Breaking

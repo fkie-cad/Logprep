@@ -476,6 +476,33 @@ failure_test_cases = [
         ProcessingCriticalError,
         id="grok pattern timeout",
     ),
+    pytest.param(
+        {"filter": "message", "grokker": {"mapping": {"status": "%{NUMBER:code}"}}},
+        {"message": "foo", "status": 200},
+        {"message": "foo", "status": 200, "tags": ["_grokker_failure"]},
+        r"source fields are not strings: \['status'\]",
+        id="keeps event if source field is not a string",
+    ),
+    pytest.param(
+        {
+            "filter": "message",
+            "grokker": {
+                "mapping": {
+                    "status": "%{NUMBER:code}",
+                    "message": "this is the %{USER:userfield}",
+                }
+            },
+        },
+        {"message": "this is the MyUser586", "status": [200]},
+        {
+            "message": "this is the MyUser586",
+            "status": [200],
+            "userfield": "MyUser586",
+            "tags": ["_grokker_failure"],
+        },
+        r"source fields are not strings: \['status'\]",
+        id="matches remaining fields if one source field is not a string",
+    ),
 ]
 
 

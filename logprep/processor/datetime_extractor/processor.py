@@ -26,10 +26,11 @@ Processor Configuration
 
 from datetime import datetime
 
+from logprep.processor.base.exceptions import ProcessingWarning
 from logprep.processor.datetime_extractor.rule import DatetimeExtractorRule
 from logprep.processor.field_manager.processor import FieldManager
 from logprep.util.helper import get_dotted_field_value
-from logprep.util.time import TimeParser
+from logprep.util.time import TimeParser, TimeParserException
 
 
 class DatetimeExtractor(FieldManager):
@@ -51,18 +52,22 @@ class DatetimeExtractor(FieldManager):
         datetime_field = rule.source_fields[0]
         destination_field = rule.target_field
 
-        if self._handle_missing_fields(event, rule, rule.source_fields, [datetime_field]):
+        datetime_value = get_dotted_field_value(event, datetime_field)
+        if self._handle_missing_fields(event, rule, rule.source_fields, [datetime_value]):
             return
 
         if destination_field:
-            datetime_value = get_dotted_field_value(event, datetime_field)
-
             if not isinstance(datetime_value, str):
-                raise ValueError(
-                    f"expected string as source field value, got {type(datetime_value)}"
+                raise ProcessingWarning(
+                    f"expected string as source field value, got {type(datetime_value)}",
+                    rule,
+                    event,
                 )
 
-            parsed_timestamp = TimeParser.from_string(datetime_value)
+            try:
+                parsed_timestamp = TimeParser.from_string(datetime_value)
+            except TimeParserException as error:
+                raise ProcessingWarning("Could not parse timestamp", rule, event) from error
 
             if parsed_timestamp.tzname() == "UTC":
                 timezone = "UTC"

@@ -2,15 +2,21 @@
 # pylint: disable=missing-module-docstring
 # pylint: disable=wrong-import-position
 # pylint: disable=wrong-import-order
+import re
 from copy import deepcopy
-from unittest import mock
 
+import pytest
 from dateutil.tz import tzoffset, tzutc  # type: ignore
 
 from logprep.ng.abc.event import InputMeta, LogEvent
 from logprep.ng.processor.datetime_extractor.processor import DatetimeExtractor
 from logprep.processor.base.exceptions import FieldExistsWarning
 from tests.unit.ng.processor.base import BaseProcessorTestCase
+from tests.unit.processor.datetime_extractor.test_datetime_extractor import (
+    failure_test_cases as non_ng_failure_test_cases,
+)
+
+failure_test_cases = deepcopy(non_ng_failure_test_cases)
 
 
 class TestDatetimeExtractor(BaseProcessorTestCase[DatetimeExtractor]):
@@ -51,16 +57,23 @@ class TestDatetimeExtractor(BaseProcessorTestCase[DatetimeExtractor]):
         )
         assert document == expected
 
-    async def test_an_event_extracted_datetime_missing_field(self):
-        document = LogEvent(
-            {"@timestamp": None, "winlog": {"event_id": 123}},
-            original=b"",
-            input_meta=InputMeta(),
-        )
-        mock_rule = mock.MagicMock()
-        with mock.patch.object(self.object, "_handle_missing_fields", return_value=True):
-            result = await self.object._apply_rules(document, mock_rule)
-            assert result is None
+    @pytest.mark.parametrize("event, expected, error", failure_test_cases)
+    async def test_testcases_failure_handling(self, event, expected, error):
+        document = LogEvent(event, original=b"", input_meta=InputMeta())
+        rule = {
+            "filter": "message",
+            "datetime_extractor": {"source_fields": ["timestamp"], "target_field": "split"},
+        }
+        config = deepcopy(self.CONFIG)
+        config["rules"] = [rule]
+
+        async with self.create_and_setup_processor(config_patch=config) as instance:
+            result = await instance.process(document)
+
+        assert not result.errors
+        assert len(result.warnings) == 1
+        assert re.match(rf".*{error}", str(result.warnings[0]))
+        assert document.data == expected
 
     async def test_an_event_extracted_datetime_plus_one(self):
         timestamp = "2019-07-30T14:37:42.861+01:00"
