@@ -85,10 +85,14 @@ class Grokker(FieldManager):
         rule = typing.cast(GrokkerRule, rule)
         any_match = False
         source_values = []
+        non_string_fields = []
         for dotted_field, grok in rule.actions.items():
             field_value = get_dotted_field_value(event, dotted_field)
             source_values.append(field_value)
             if field_value is None:
+                continue
+            if not isinstance(field_value, str):
+                non_string_fields.append(dotted_field)
                 continue
             try:
                 result = grok.match(field_value)
@@ -113,6 +117,10 @@ class Grokker(FieldManager):
             )
         if self._handle_missing_fields(event, rule, list(rule.actions.keys()), source_values):
             return
+        if non_string_fields:
+            raise ProcessingWarning(
+                f"source fields are not strings: {non_string_fields}", rule, event
+            )
         if not any_match:
             raise ProcessingWarning("no grok pattern matched", rule, event)
 

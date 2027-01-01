@@ -3,11 +3,45 @@
 # pylint: disable=wrong-import-position
 # pylint: disable=wrong-import-order
 
+import re
+
+import pytest
 from dateutil.tz import tzutc
 
 from logprep.processor.base.exceptions import FieldExistsWarning
 from logprep.processor.datetime_extractor.processor import DatetimeExtractor
 from tests.unit.processor.base import BaseProcessorTestCase
+
+failure_test_cases = [
+    pytest.param(
+        {"message": "foo"},
+        {"message": "foo", "tags": ["_datetime_extractor_missing_field_warning"]},
+        r"missing source_fields: \['timestamp'\]",
+        id="source field does not exist",
+    ),
+    pytest.param(
+        {"message": "foo", "timestamp": None},
+        {
+            "message": "foo",
+            "timestamp": None,
+            "tags": ["_datetime_extractor_missing_field_warning"],
+        },
+        r"missing source_fields: \['timestamp'\]",
+        id="source field is null",
+    ),
+    pytest.param(
+        {"message": "foo", "timestamp": 1564497462},
+        {"message": "foo", "timestamp": 1564497462, "tags": ["_datetime_extractor_failure"]},
+        "expected string as source field value, got <class 'int'>",
+        id="source field is not a string",
+    ),
+    pytest.param(
+        {"message": "foo", "timestamp": "not a timestamp"},
+        {"message": "foo", "timestamp": "not a timestamp", "tags": ["_datetime_extractor_failure"]},
+        "Could not parse timestamp",
+        id="source field is not a timestamp",
+    ),
+]
 
 
 class TestDatetimeExtractor(BaseProcessorTestCase):
@@ -174,6 +208,19 @@ class TestDatetimeExtractor(BaseProcessorTestCase):
         result = self.object.process(document)
         assert len(result.warnings) == 1
         assert isinstance(result.warnings[0], FieldExistsWarning)
+
+    @pytest.mark.parametrize("event, expected, error", failure_test_cases)
+    def test_testcases_failure_handling(self, event, expected, error):
+        rule = {
+            "filter": "message",
+            "datetime_extractor": {"source_fields": ["timestamp"], "target_field": "split"},
+        }
+        self._load_rule(rule)
+        result = self.object.process(event)
+        assert not result.errors
+        assert len(result.warnings) == 1
+        assert re.match(rf".*{error}", str(result.warnings[0]))
+        assert event == expected
 
     @staticmethod
     def _parse_local_tz(tz_local_name):
